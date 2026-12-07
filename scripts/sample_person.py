@@ -1,0 +1,62 @@
+"""wiki/sample-person/ 의 상황 파일을 읽는다: 사례의 거래와 사례에 주어진 환율.
+
+값을 만들거나 고치지 않는다. 계산도 하지 않는다. 검산용 값 폴더는 읽지 않는다.
+"""
+
+from decimal import Decimal
+from pathlib import Path
+
+SAMPLE_DIR = Path(__file__).resolve().parent.parent / "wiki" / "sample-person"
+TRADES_FILE = "overseas-stock-trades.md"
+RATES_FILE = "exchange-rates.md"
+
+BUY, SELL = "매수", "매도"
+
+
+def read_table(path, first_column):
+    """첫 칸 이름이 first_column 인 표의 각 줄을 {칸 이름: 값} 으로 돌려준다."""
+    header, rows = None, []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if not line.startswith("|"):
+            header = None  # 표가 끝났다
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if header is None:
+            header = cells
+        elif set("".join(cells)) <= set("-: "):
+            continue  # 구분줄
+        elif header[0] == first_column:
+            rows.append(dict(zip(header, cells)))
+    return rows
+
+
+def to_decimal(text):
+    """'10,000.00' 같은 글자를 Decimal 로 바꾼다. float 을 거치지 않는다."""
+    return Decimal(text.replace(",", "").strip())
+
+
+def read_trades(path=None):
+    """거래를 파일에 적힌 순서대로 돌려준다."""
+    trades = []
+    for row in read_table(path or SAMPLE_DIR / TRADES_FILE, "사례"):
+        trades.append(
+            {
+                "case": row["사례"],
+                "person": row["인물"],
+                "account": row["계좌"],
+                "stock": row["종목"],
+                "side": row["구분"],
+                "date": row["결제일"],
+                "shares": to_decimal(row["주식 수"]),
+                "price": to_decimal(row["단가 (달러)"]),
+                "amount": to_decimal(row["대금 (달러)"]),
+                "fee": to_decimal(row["수수료 (달러)"]),
+            }
+        )
+    return trades
+
+
+def read_rates(path=None):
+    """{결제일: 1달러당 원화} 로 돌려준다."""
+    rows = read_table(path or SAMPLE_DIR / RATES_FILE, "결제일")
+    return {row["결제일"]: to_decimal(row["1달러당 원화 (원)"]) for row in rows}
