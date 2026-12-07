@@ -14,6 +14,11 @@ OVERSEAS_FIRST = ["A", "B", "D"]  # 제안서 기준 1, 5에 걸린 사례
 OVERSEAS_AMOUNTS = ["양도소득금액 (원)", "과세표준 (원)", "산출세액 (원)"]
 LINK_COLUMN = "계산에 쓴 공식 자료 링크"
 
+# 사례마다 스크립트 결과와 맞춰 볼 때 꼭 봐야 하는 칸 (순서 5번에서 쓴다).
+# D는 산출세액이 0원이라 세액으로는 선입선출을 가릴 수 없다. 양도소득금액으로 본다.
+KEY_COLUMN = {case: "산출세액 (원)" for case in OVERSEAS_CASES}
+KEY_COLUMN["D"] = "양도소득금액 (원)"
+
 
 def read_table(file_name):
     """표의 각 줄을 {칸 이름: 값} 으로 돌려준다. 빈 칸은 빈 글자다."""
@@ -46,7 +51,10 @@ def overseas_is_filled(row):
 
 def to_amount(text):
     """'408,148' 이나 '163,755.4' 같은 글자를 수로 바꾼다. 수가 아니면 None."""
+    cleaned = text.replace(",", "").replace("원", "").replace("\u2212", "-").replace(" ", "")
+    if not cleaned:
+        return None
     try:
-        return Decimal(text.replace(",", "").replace("원", "").strip())
+        return Decimal(cleaned)
     except InvalidOperation:
         return None

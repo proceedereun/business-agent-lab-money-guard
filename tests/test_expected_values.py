@@ -6,11 +6,35 @@
 
 import sys
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import expected_values as ev  # noqa: E402
+
+
+class ReadAmountTest(unittest.TestCase):
+    """표의 글자를 수로 읽는 법. 검산용 값이 아닌, 모양만 같은 임의의 수로 본다."""
+
+    def test_commas(self):
+        self.assertEqual(ev.to_amount("1,234,567"), Decimal("1234567"))
+
+    def test_negative(self):
+        self.assertEqual(ev.to_amount("-1,234,567"), Decimal("-1234567"))
+
+    def test_negative_with_long_minus_sign(self):
+        self.assertEqual(ev.to_amount("\u22121,234,567"), Decimal("-1234567"))
+
+    def test_decimal_point_is_kept_exactly(self):
+        self.assertEqual(ev.to_amount("123,456.7"), Decimal("123456.7"))
+
+    def test_zero(self):
+        self.assertEqual(ev.to_amount("0"), Decimal("0"))
+
+    def test_blank_or_text_is_not_a_number(self):
+        self.assertIsNone(ev.to_amount(""))
+        self.assertIsNone(ev.to_amount("모름"))
 
 
 class OverseasStockExpectedValuesTest(unittest.TestCase):
@@ -48,6 +72,14 @@ class OverseasStockExpectedValuesTest(unittest.TestCase):
 
     def test_case_f(self):
         self.check_case("F")
+
+    def test_case_d_can_check_first_in_first_out(self):
+        row = self.rows["D"]
+        if not ev.overseas_is_filled(row):
+            self.skipTest("사례 D의 검산용 값이 아직 비어 있다 (사용자가 채운다)")
+        self.assertEqual(ev.KEY_COLUMN["D"], "양도소득금액 (원)")
+        self.assertEqual(ev.to_amount(row["산출세액 (원)"]), 0)
+        self.assertGreater(ev.to_amount(row["양도소득금액 (원)"]), 0)
 
     def test_script_results_match_expected_values(self):
         self.skipTest("계산 스크립트가 아직 없다 (순서 5번에서 붙인다)")
