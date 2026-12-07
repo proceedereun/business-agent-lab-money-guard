@@ -5,7 +5,9 @@
 """
 
 import sys
+import tempfile
 import unittest
+from datetime import date, timedelta
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -142,6 +144,74 @@ class TaxFromGainTest(unittest.TestCase):
         self.assertEqual(result["과세표준 (원)"], D("117"))
         self.assertEqual(result["산출세액 (원)"], D("23.4"))
         self.assertEqual(result["납부할 세액 (원)"], D("20"))
+
+
+class ApplicablePeriodTest(unittest.TestCase):
+    """적용 기간은 규칙 문서의 머리 표에만 적는다. 스크립트는 그 줄을 읽어 쓴다."""
+
+    def write_rules(self, period_line):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "rules.md"
+        path.write_text("# 규칙\n\n| 항목 | 값 |\n| --- | --- |\n| 검증 상태 | 검증 전 |\n" + period_line, encoding="utf-8")
+        return path
+
+    def one_day_trades(self, day):
+        day = day.isoformat()
+        return [trade("매수", day, 1, "100"), trade("매도", day, 1, "200")], {day: D("1000")}
+
+    def test_period_is_read_from_the_given_rules_document(self):
+        path = self.write_rules("| 적용 기간 | 2031-02-03 ~ 2031-11-30 (결제일 기준) |\n")
+        self.assertEqual(tax.read_period(path), (date(2031, 2, 3), date(2031, 11, 30)))
+
+    def test_period_in_the_real_rules_document_is_the_one_used(self):
+        start, end = tax.read_period()
+        text = tax.RULES_FILE.read_text(encoding="utf-8")
+        self.assertIn(f"| 적용 기간 | {start.isoformat()} ~ {end.isoformat()}", text)
+        self.assertLessEqual(start, end)
+
+    def test_rules_document_without_a_period_is_an_error(self):
+        with self.assertRaises(ValueError):
+            tax.read_period(self.write_rules(""))
+
+    def test_period_that_is_not_two_dates_is_an_error(self):
+        for line in ["| 적용 기간 | 2031년 |\n", "| 적용 기간 | 2031-12-31 ~ 2031-01-01 |\n"]:
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                tax.read_period(self.write_rules(line))
+
+    def test_first_and_last_day_of_the_period_are_computed(self):
+        for day in tax.read_period():
+            trades, rates = self.one_day_trades(day)
+            self.assertEqual(tax.compute_cases(trades, rates)["X"][tax.GAIN], D("100000"))
+
+    def test_trade_settled_outside_the_period_is_an_error(self):
+        start, end = tax.read_period()
+        for day in [start - timedelta(days=1), end + timedelta(days=1)]:
+            trades, rates = self.one_day_trades(day)
+            with self.subTest(day=day), self.assertRaises(ValueError):
+                tax.compute_cases(trades, rates)
+
+    def test_one_old_buy_is_enough_to_stop(self):
+        start, _ = tax.read_period()
+        before, inside = (start - timedelta(days=1)).isoformat(), start.isoformat()
+        trades = [trade("매수", before, 1, "100"), trade("매도", inside, 1, "200")]
+        with self.assertRaises(ValueError):
+            tax.compute_cases(trades, {before: D("1000"), inside: D("1000")})
+
+    def test_period_follows_the_rules_document_not_the_code(self):
+        path = self.write_rules("| 적용 기간 | 2031-02-03 ~ 2031-11-30 (결제일 기준) |\n")
+        trades, rates = self.one_day_trades(date(2031, 2, 3))
+        self.assertEqual(tax.compute_cases(trades, rates, rules_file=path)["X"][tax.GAIN], D("100000"))
+        start, _ = tax.read_period()
+        trades, rates = self.one_day_trades(start)
+        with self.assertRaises(ValueError):
+            tax.compute_cases(trades, rates, rules_file=path)
+
+    def test_script_does_not_write_the_year_itself(self):
+        source = (ROOT / "scripts" / "overseas_stock_tax.py").read_text(encoding="utf-8")
+        start, end = tax.read_period()
+        for year in {str(start.year), str(end.year)}:
+            self.assertNotIn(year, source)
 
 
 class ScriptRulesTest(unittest.TestCase):

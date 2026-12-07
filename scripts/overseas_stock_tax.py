@@ -9,12 +9,16 @@
 검산용 값은 읽지 않는다. 대조는 테스트가 한다. 금액은 모두 Decimal 이다.
 """
 
+import re
 from collections import defaultdict
+from datetime import date
 from decimal import ROUND_FLOOR, Decimal
+from pathlib import Path
 
 import sample_person
 
-TAX_YEAR = "2026"
+RULES_FILE = Path(__file__).resolve().parent.parent / "wiki" / "rules" / "overseas-stock-capital-gains.md"
+PERIOD_ROW = "적용 기간"  # 규칙 문서 머리 표의 줄 이름. 기간의 값은 그 문서에만 적는다.
 BASIC_DEDUCTION = Decimal("2500000")  # 연 250만원, 한 사람에 한 번 (검증 전)
 TAX_RATE = Decimal("0.2")  # 20% (검증 전)
 
@@ -25,6 +29,22 @@ GAIN, TAX_BASE, COMPUTED_TAX, PAYABLE_TAX = (
     "납부할 세액 (원)",
 )
 COLUMNS = [GAIN, TAX_BASE, COMPUTED_TAX, PAYABLE_TAX]
+
+
+def read_period(rules_file=None):
+    """규칙 문서 머리 표의 적용 기간을 (첫날, 끝날) 로 돌려준다. 결제일 기준이다."""
+    path = Path(rules_file or RULES_FILE)
+    for line in path.read_text(encoding="utf-8").splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if line.startswith("|") and len(cells) >= 2 and cells[0] == PERIOD_ROW:
+            days = re.findall(r"\d{4}-\d{2}-\d{2}", cells[1])
+            if len(days) != 2:
+                raise ValueError(f"{path.name}: 적용 기간에 날짜가 둘이 아니다 ({cells[1]})")
+            start, end = (date.fromisoformat(day) for day in days)
+            if start > end:
+                raise ValueError(f"{path.name}: 적용 기간의 첫날이 끝날보다 늦다 ({cells[1]})")
+            return start, end
+    raise ValueError(f"{path.name}: 머리 표에 적용 기간 줄이 없다")
 
 
 def to_won(dollars, rate):
@@ -86,14 +106,20 @@ def tax_from_gain(gain):
     return {GAIN: gain, TAX_BASE: tax_base, COMPUTED_TAX: computed, PAYABLE_TAX: payable}
 
 
-def compute_cases(trades=None, rates=None):
-    """{사례 글자: 결과} 로 돌려준다. 사례 하나가 한 사람의 한 해다."""
+def compute_cases(trades=None, rates=None, rules_file=None):
+    """{사례 글자: 결과} 로 돌려준다. 사례 하나가 한 사람의 한 해다.
+
+    결제일이 규칙 문서의 적용 기간 밖인 거래가 하나라도 있으면 계산하지 않고 오류를 낸다.
+    """
     trades = sample_person.read_trades() if trades is None else trades
     rates = sample_person.read_rates() if rates is None else rates
+    start, end = read_period(rules_file)
     by_case = defaultdict(list)
     for trade in trades:
-        if not trade["date"].startswith(TAX_YEAR + "-"):
-            raise ValueError(f"사례 {trade['case']}: {TAX_YEAR}년 거래가 아니다 ({trade['date']})")
+        if not start <= date.fromisoformat(trade["date"]) <= end:
+            raise ValueError(
+                f"사례 {trade['case']}: 결제일 {trade['date']}은 이 규칙의 적용 기간({start} ~ {end}) 밖이다"
+            )
         by_case[trade["case"]].append(trade)
     results = {}
     for case, case_trades in by_case.items():
