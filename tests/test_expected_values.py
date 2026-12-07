@@ -1,7 +1,7 @@
-"""검산용 값 표가 읽히는지 확인한다.
+"""검산용 값 표를 확인한다.
 
-세액을 맞춰 보는 테스트는 계산 스크립트가 생기는 순서 5번(양도소득세)과 7번(취득세)에서 붙인다.
-값이 비어 있으면 '건너뜀'으로 나온다. '통과'로 나오지 않는다.
+값이 채워진 사례는 값의 모양을 검사한다. 비어 있는 사례는 '건너뜀'으로 나온다.
+세액을 스크립트 결과와 맞춰 보는 검사는 계산 스크립트가 생기는 순서 5번(양도소득세)과 7번(취득세)에서 붙인다.
 """
 
 import sys
@@ -10,24 +10,56 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from expected_values import is_filled, read_expected  # noqa: E402
-
-FILES = ["overseas-stock-capital-gains.md", "home-acquisition-tax.md"]
+import expected_values as ev  # noqa: E402
 
 
-class ExpectedValuesTest(unittest.TestCase):
-    def test_each_table_has_three_case_rows(self):
-        for name in FILES:
-            with self.subTest(file=name):
-                self.assertEqual([row["case"] for row in read_expected(name)], [1, 2, 3])
+class OverseasStockExpectedValuesTest(unittest.TestCase):
+    def setUp(self):
+        self.rows = ev.read_overseas()
 
-    def test_overseas_stock_values_are_filled_in_by_user(self):
-        if not is_filled(read_expected(FILES[0])):
-            self.skipTest("해외주식 양도소득세 검산용 값이 아직 비어 있다 (사용자가 채운다)")
+    def test_table_has_cases_a_to_f(self):
+        self.assertEqual(list(self.rows), ev.OVERSEAS_CASES)
 
-    def test_home_acquisition_values_are_filled_in_by_user(self):
-        if not is_filled(read_expected(FILES[1])):
-            self.skipTest("주택 취득세 검산용 값이 아직 비어 있다 (사용자가 채운다)")
+    def check_case(self, case):
+        row = self.rows[case]
+        if not ev.overseas_is_filled(row):
+            self.skipTest(f"사례 {case}의 검산용 값이 아직 비어 있다 (사용자가 채운다)")
+        amounts = {column: ev.to_amount(row[column]) for column in ev.OVERSEAS_AMOUNTS}
+        for column, amount in amounts.items():
+            self.assertIsNotNone(amount, f"사례 {case}의 {column} 칸이 수가 아니다")
+        self.assertGreaterEqual(amounts["과세표준 (원)"], 0)
+        self.assertGreaterEqual(amounts["산출세액 (원)"], 0)
+        self.assertIn("http", row[ev.LINK_COLUMN], f"사례 {case}에 출처 링크가 없다")
+
+    def test_case_a(self):
+        self.check_case("A")
+
+    def test_case_b(self):
+        self.check_case("B")
+
+    def test_case_c(self):
+        self.check_case("C")
+
+    def test_case_d(self):
+        self.check_case("D")
+
+    def test_case_e(self):
+        self.check_case("E")
+
+    def test_case_f(self):
+        self.check_case("F")
+
+    def test_script_results_match_expected_values(self):
+        self.skipTest("계산 스크립트가 아직 없다 (순서 5번에서 붙인다)")
+
+
+class HomeAcquisitionExpectedValuesTest(unittest.TestCase):
+    def test_values_are_filled_in_by_user(self):
+        rows = ev.read_table("home-acquisition-tax.md")
+        self.assertEqual(len(rows), 3)
+        columns = ["사례 내용 (계산에 넣은 값)", "사용자가 계산한 세액 (원)", ev.LINK_COLUMN]
+        if not all(ev.is_filled(row, columns) for row in rows):
+            self.skipTest("주택 취득세 검산용 값이 아직 비어 있다 (사례는 순서 7번에서 정한다)")
 
 
 if __name__ == "__main__":

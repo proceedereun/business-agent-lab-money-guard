@@ -3,34 +3,50 @@
 값은 사용자가 직접 채운다. 이 파일은 읽기만 하고, 값을 만들거나 고치지 않는다.
 """
 
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 EXPECTED_DIR = Path(__file__).resolve().parent.parent / "tests" / "expected"
 
+OVERSEAS_FILE = "overseas-stock-capital-gains.md"
+OVERSEAS_CASES = ["A", "B", "C", "D", "E", "F"]
+OVERSEAS_FIRST = ["A", "B", "D"]  # 제안서 기준 1, 5에 걸린 사례
+OVERSEAS_AMOUNTS = ["양도소득금액 (원)", "과세표준 (원)", "산출세액 (원)"]
+LINK_COLUMN = "계산에 쓴 공식 자료 링크"
 
-def read_expected(file_name):
-    """표의 각 줄을 {사례, 내용, 세액, 링크, 계산한 날} 로 돌려준다. 빈 칸은 빈 글자다."""
-    rows = []
+
+def read_table(file_name):
+    """표의 각 줄을 {칸 이름: 값} 으로 돌려준다. 빈 칸은 빈 글자다."""
+    header, rows = None, []
     for line in (EXPECTED_DIR / file_name).read_text(encoding="utf-8").splitlines():
         if not line.startswith("|"):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) != 5 or not cells[0].isdigit():
-            continue  # 머리줄과 구분줄은 건너뛴다
-        rows.append(
-            {
-                "case": int(cells[0]),
-                "inputs": cells[1],
-                "tax_won": cells[2],
-                "source_link": cells[3],
-                "calculated_on": cells[4],
-            }
-        )
+        if header is None:
+            header = cells
+        elif set("".join(cells)) <= set("-: "):
+            continue  # 구분줄
+        else:
+            rows.append(dict(zip(header, cells)))
     return rows
 
 
-def is_filled(rows):
-    """세 사례 모두 내용, 세액, 링크가 적혀 있을 때만 참이다."""
-    return len(rows) >= 3 and all(
-        row["inputs"] and row["tax_won"] and row["source_link"] for row in rows
-    )
+def read_overseas():
+    """{사례 글자: 줄} 로 돌려준다."""
+    return {row["사례"]: row for row in read_table(OVERSEAS_FILE)}
+
+
+def is_filled(row, columns):
+    return all(row.get(column, "") for column in columns)
+
+
+def overseas_is_filled(row):
+    return is_filled(row, OVERSEAS_AMOUNTS + [LINK_COLUMN])
+
+
+def to_amount(text):
+    """'408,148' 이나 '163,755.4' 같은 글자를 수로 바꾼다. 수가 아니면 None."""
+    try:
+        return Decimal(text.replace(",", "").replace("원", "").strip())
+    except InvalidOperation:
+        return None
