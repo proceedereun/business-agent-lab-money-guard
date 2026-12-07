@@ -80,6 +80,7 @@ Codex의 남은 사용량은 `codex exec`의 출력에 나오지 않아 보지 �
 - 정해지면 5번의 뒤 절반: `.claude/agents/`에 총괄·연구·검토·관리 서브에이전트를 만들고 주장 25개를 검증한다. 서브에이전트 파일을 만들거나 고친 뒤에는 Claude Code를 다시 시작해야 불린다.
 - 연구·검토 에이전트에게는 주장 글과 링크만 준다. `tests/expected/`는 읽히지 않는다. 주장 표에는 어느 주장이 틀렸는지 적지 않는다.
 - 자막은 사용자가 집 컴퓨터에서 받는다. 12월 7일까지 쓰던 서버 쪽 작업 공간에서는 유튜브 접속이 막혀 받을 수 없다 (12월 7일 확인).
+- 8번(주간 실행)에서 붙일 것: 조문을 주 1회 다시 받아 바뀌었는지 견준다.
 - 8번(주간 실행)에서 붙일 것: 채널의 새 영상 목록은 열쇠 없이 받을 수 있다. `https://www.youtube.com/feeds/videos.xml?channel_id=채널ID` (최근 15개만 나온다). 채널 ID는 한국투자증권 연금 `UCxG-WFQqKbV49KIs5S9T0wA`, 세금전문회계사 김희연 `UC2ByczqyZtt0Lj2DCkQuXJA`.
 - 계산식과 출처 링크는 계산 표 문서에 이미 있다. 에이전트가 따로 찾지 않는다.
 - 사용자가 정한 계산 규칙은 `wiki/rules/overseas-stock-capital-gains.md`(검증 전 초안), 환율은 `wiki/sample-person/exchange-rates.md`에 있다.
