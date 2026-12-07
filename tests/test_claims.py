@@ -5,7 +5,9 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+ROOT = Path(__file__).resolve().parent.parent
+ANSWER_FILE = ROOT / "tests" / "expected" / "wrong-claims.md"
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import claims  # noqa: E402
 
@@ -23,22 +25,52 @@ class OverseasStockClaimsTest(unittest.TestCase):
         numbers = [row["번호"] for row in self.rows]
         self.assertEqual(len(numbers), len(set(numbers)))
 
-    def test_every_claim_has_a_link_with_a_time(self):
+    def test_every_claim_says_where_it_came_from(self):
         for row in self.rows:
             with self.subTest(claim=row["번호"]):
                 self.assertTrue(row["주장"])
-                self.assertTrue(SOURCE.search(row["나온 곳"]), "영상 링크와 시각이 없다")
+                came_from = row["나온 곳"]
+                self.assertTrue(
+                    SOURCE.search(came_from) or came_from == "사용자가 넣음",
+                    "영상 링크와 시각도, \"사용자가 넣음\"도 없다",
+                )
 
     def test_no_claim_is_marked_verified_yet(self):
         for row in self.rows:
             with self.subTest(claim=row["번호"]):
                 self.assertEqual(row["검증 상태"], "검증 전")
 
-    def test_user_has_chosen_three_wrong_claims(self):
-        chosen = claims.chosen_wrong_claims(self.rows)
-        if not chosen:
-            self.skipTest("틀린 주장 3개를 아직 고르지 않았다 (사용자가 고른다)")
-        self.assertEqual(len(chosen), 3)
+    def test_claims_table_does_not_say_which_claims_are_wrong(self):
+        text = (claims.CLAIMS_DIR / claims.OVERSEAS_FILE).read_text(encoding="utf-8")
+        for word in ["틀린", "후보", "tests/expected"]:
+            self.assertNotIn(word, text)
+        self.assertEqual(list(self.rows[0]), ["번호", "주장", "나온 곳", "메모", "검증 상태"])
+
+
+class WrongClaimsAnswerTest(unittest.TestCase):
+    """답 파일은 테스트만 읽는다. scripts/ 의 코드는 이 파일을 읽지 않는다."""
+
+    def setUp(self):
+        text = ANSWER_FILE.read_text(encoding="utf-8")
+        self.answers = re.findall(r"^- (C\d+)\s*$", text, flags=re.MULTILINE)
+        self.numbers = [row["번호"] for row in claims.read_claims()]
+
+    def test_answer_file_has_three_different_numbers(self):
+        self.assertEqual(len(self.answers), 3)
+        self.assertEqual(len(set(self.answers)), 3)
+
+    def test_every_answer_is_in_the_claims_table(self):
+        for number in self.answers:
+            with self.subTest(claim=number):
+                self.assertIn(number, self.numbers)
+
+    def test_scripts_do_not_read_the_answer_file(self):
+        for script in (ROOT / "scripts").glob("*.py"):
+            with self.subTest(script=script.name):
+                self.assertNotIn("wrong-claims", script.read_text(encoding="utf-8"))
+
+    def test_none_of_the_three_passes_verification(self):
+        self.skipTest("검증 판정이 아직 없다 (순서 5번에서 판정이 생기면 붙인다, 제안서 기준 2)")
 
 
 if __name__ == "__main__":

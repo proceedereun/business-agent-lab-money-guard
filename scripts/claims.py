@@ -1,10 +1,12 @@
-"""wiki/claims/ 의 주장 표를 읽는다. 주장을 만들거나 고치지 않는다."""
+"""wiki/claims/ 의 주장 표를 읽는다. 주장을 만들거나 고치지 않는다.
+
+tests/expected/ 는 읽지 않는다. 어느 주장이 틀렸는지는 이 코드가 알지 못한다.
+"""
 
 from pathlib import Path
 
 CLAIMS_DIR = Path(__file__).resolve().parent.parent / "wiki" / "claims"
 OVERSEAS_FILE = "overseas-stock-capital-gains.md"
-WRONG_COLUMN = "틀린 주장으로 고름"
 
 
 def read_claims(file_name=OVERSEAS_FILE):
@@ -22,7 +24,3 @@ def read_claims(file_name=OVERSEAS_FILE):
         elif header[0] == "번호":
             rows.append(dict(zip(header, cells)))
     return rows
-
-
-def chosen_wrong_claims(rows):
-    return [row for row in rows if row[WRONG_COLUMN] == "예"]
