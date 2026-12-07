@@ -44,6 +44,16 @@ class OverseasStockExpectedValuesTest(unittest.TestCase):
     def test_table_has_cases_a_to_f(self):
         self.assertEqual(list(self.rows), ev.OVERSEAS_CASES)
 
+    def test_table_has_payable_tax_column_right_after_computed_tax(self):
+        header = list(self.rows["A"])
+        self.assertEqual(header.index(ev.PAYABLE_COLUMN), header.index("산출세액 (원)") + 1)
+
+    def test_payable_tax_is_filled_for_every_case(self):
+        for case, row in self.rows.items():
+            with self.subTest(case=case):
+                self.assertIn(ev.PAYABLE_COLUMN, row)
+                self.assertTrue(row[ev.PAYABLE_COLUMN], f"사례 {case}의 납부할 세액이 비어 있다")
+
     def check_case(self, case):
         row = self.rows[case]
         if not ev.overseas_is_filled(row):

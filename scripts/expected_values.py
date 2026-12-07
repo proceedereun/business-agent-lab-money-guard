@@ -12,6 +12,7 @@ OVERSEAS_FILE = "overseas-stock-capital-gains.md"
 OVERSEAS_CASES = ["A", "B", "C", "D", "E", "F"]
 OVERSEAS_FIRST = ["A", "B", "D"]  # 제안서 기준 1, 5에 걸린 사례
 OVERSEAS_AMOUNTS = ["양도소득금액 (원)", "과세표준 (원)", "산출세액 (원)"]
+PAYABLE_COLUMN = "납부할 세액 (원)"
 LINK_COLUMN = "계산에 쓴 공식 자료 링크"
 
 # 사례마다 스크립트 결과와 맞춰 볼 때 꼭 봐야 하는 칸 (순서 5번에서 쓴다).
@@ -46,7 +47,7 @@ def is_filled(row, columns):
 
 
 def overseas_is_filled(row):
-    return is_filled(row, OVERSEAS_AMOUNTS + [LINK_COLUMN])
+    return is_filled(row, OVERSEAS_AMOUNTS + [PAYABLE_COLUMN, LINK_COLUMN])
 
 
 def to_amount(text):
