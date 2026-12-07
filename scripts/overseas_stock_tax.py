@@ -32,7 +32,7 @@ COLUMNS = [GAIN, TAX_BASE, COMPUTED_TAX, PAYABLE_TAX]
 
 
 def read_period(rules_file=None):
-    """규칙 문서 머리 표의 적용 기간을 (첫날, 끝날) 로 돌려준다. 결제일 기준이다."""
+    """규칙 문서 머리 표의 적용 기간을 (첫날, 끝날) 로 돌려준다. 매도의 결제일 기준이다."""
     path = Path(rules_file or RULES_FILE)
     for line in path.read_text(encoding="utf-8").splitlines():
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
@@ -68,12 +68,12 @@ def total_gain(trades, rates):
         ordered = sorted(group, key=lambda t: (t["date"], t["side"] == sample_person.SELL))
         lots = []  # 아직 팔리지 않은 매수분: [남은 주식 수, 매수 거래]
         for trade in ordered:
-            rate = rates[trade["date"]]
             if trade["side"] == sample_person.BUY:
                 lots.append([trade["shares"], trade])
                 continue
             if trade["side"] != sample_person.SELL:
                 raise ValueError(f"구분을 알 수 없다: {trade['side']}")
+            rate = rates[trade["date"]]
             gain = to_won(trade["amount"], rate) - to_won(trade["fee"], rate)
             to_sell = trade["shares"]
             while to_sell > 0:
@@ -109,16 +109,18 @@ def tax_from_gain(gain):
 def compute_cases(trades=None, rates=None, rules_file=None):
     """{사례 글자: 결과} 로 돌려준다. 사례 하나가 한 사람의 한 해다.
 
-    결제일이 규칙 문서의 적용 기간 밖인 거래가 하나라도 있으면 계산하지 않고 오류를 낸다.
+    어느 해 세금인지는 판 날로 정해진다. 매도의 결제일이 규칙 문서의 적용 기간 밖이면
+    계산하지 않고 오류를 낸다. 매수의 결제일은 기간 밖이어도 된다. 다만 팔린 매수분의
+    결제일에 주어진 환율이 없으면 오류가 난다.
     """
     trades = sample_person.read_trades() if trades is None else trades
     rates = sample_person.read_rates() if rates is None else rates
     start, end = read_period(rules_file)
     by_case = defaultdict(list)
     for trade in trades:
-        if not start <= date.fromisoformat(trade["date"]) <= end:
+        if trade["side"] == sample_person.SELL and not start <= date.fromisoformat(trade["date"]) <= end:
             raise ValueError(
-                f"사례 {trade['case']}: 결제일 {trade['date']}은 이 규칙의 적용 기간({start} ~ {end}) 밖이다"
+                f"사례 {trade['case']}: 매도 결제일 {trade['date']}은 이 규칙의 적용 기간({start} ~ {end}) 밖이다"
             )
         by_case[trade["case"]].append(trade)
     results = {}

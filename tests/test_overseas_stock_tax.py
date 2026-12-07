@@ -184,19 +184,43 @@ class ApplicablePeriodTest(unittest.TestCase):
             trades, rates = self.one_day_trades(day)
             self.assertEqual(tax.compute_cases(trades, rates)["X"][tax.GAIN], D("100000"))
 
-    def test_trade_settled_outside_the_period_is_an_error(self):
+    def test_sale_settled_outside_the_period_is_an_error(self):
         start, end = tax.read_period()
         for day in [start - timedelta(days=1), end + timedelta(days=1)]:
             trades, rates = self.one_day_trades(day)
             with self.subTest(day=day), self.assertRaises(ValueError):
                 tax.compute_cases(trades, rates)
 
-    def test_one_old_buy_is_enough_to_stop(self):
-        start, _ = tax.read_period()
-        before, inside = (start - timedelta(days=1)).isoformat(), start.isoformat()
-        trades = [trade("매수", before, 1, "100"), trade("매도", inside, 1, "200")]
+    def test_sale_after_the_period_is_an_error_even_if_bought_inside(self):
+        _, end = tax.read_period()
+        inside, after = end.isoformat(), (end + timedelta(days=1)).isoformat()
+        trades = [trade("매수", inside, 1, "100"), trade("매도", after, 1, "200")]
         with self.assertRaises(ValueError):
-            tax.compute_cases(trades, {before: D("1000"), inside: D("1000")})
+            tax.compute_cases(trades, {inside: D("1000"), after: D("1000")})
+
+    def old_buy_and_sale_inside(self):
+        """적용 기간이 시작되기 한 해쯤 전에 사서 기간의 첫날에 판 거래."""
+        start, _ = tax.read_period()
+        before, inside = (start - timedelta(days=300)).isoformat(), start.isoformat()
+        trades = [trade("매수", before, 1, "100", "1"), trade("매도", inside, 1, "200", "2")]
+        return trades, before, inside
+
+    def test_bought_before_the_period_and_sold_inside_is_computed(self):
+        trades, before, inside = self.old_buy_and_sale_inside()
+        results = tax.compute_cases(trades, {before: D("900"), inside: D("1000")})
+        # 매도 200,000 - 2,000, 매수는 산 날의 환율로 90,000 + 900
+        self.assertEqual(results["X"][tax.GAIN], D("198000") - D("90900"))
+
+    def test_old_buy_without_an_exchange_rate_is_an_error(self):
+        trades, _, inside = self.old_buy_and_sale_inside()
+        with self.assertRaises(KeyError):
+            tax.compute_cases(trades, {inside: D("1000")})
+
+    def test_old_buy_that_was_never_sold_does_not_stop_the_computation(self):
+        trades, before, inside = self.old_buy_and_sale_inside()
+        trades.append(trade("매수", before, 5, "700", stock="종목2"))
+        results = tax.compute_cases(trades, {before: D("900"), inside: D("1000")})
+        self.assertEqual(results["X"][tax.GAIN], D("198000") - D("90900"))
 
     def test_period_follows_the_rules_document_not_the_code(self):
         path = self.write_rules("| 적용 기간 | 2031-02-03 ~ 2031-11-30 (결제일 기준) |\n")
