@@ -9,7 +9,7 @@
 | 1 | 문서를 저장소에 넣고 작업 규칙 파일, `log.md`, `DECISIONS.md` 만들기 | 끝남 (12월 7일에 새 원문으로 바꿈) |
 | 2 | 해외주식 양도소득세 검산용 값 | 사례 A~F 여섯 줄이 채워졌다 (12월 7일). 자리: `tests/expected/overseas-stock-capital-gains.md` (사례 A~F) |
 | 3 | 총괄의 판단을 임시 함수로 돌려 보기 | 끝남: `scripts/orchestrator_stub.py`. 사례 G~K가 기대하는 답대로 골라진다 |
-| 4 | 자막을 가져와 주장 20개 모으기 | 시작 전 |
+| 4 | 자막을 가져와 주장 20개 모으기 | 주장 24개를 모았다: `wiki/claims/overseas-stock-capital-gains.md`. 틀린 주장 3개는 사용자가 아직 고르지 않았다 |
 | 5~10 | | 시작 전 |
 
 Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트북에서 한다. 아직 하지 않았다.
@@ -19,11 +19,13 @@ Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트�
 - 총괄 판단 임시 실행: `python3 scripts/orchestrator_stub.py`
 - 테스트 전체: `python3 -m unittest discover -s tests`
 
-지금 테스트는 33개 중 31개 통과, 2개 건너뜀이다. 건너뛴 것은 아직 없는 계산 스크립트와 맞춰 보는 검사 1개, 취득세 1개다.
+지금 테스트는 38개 중 35개 통과, 3개 건너뜀이다. 건너뛴 것은 아직 고르지 않은 틀린 주장 1개, 아직 없는 계산 스크립트와 맞춰 보는 검사 1개, 취득세 1개다.
 
 ## 다음에 할 일
 
-- 4번으로 간다.
+- 사용자가 틀린 주장 3개를 골라 주장 표의 '틀린 주장으로 고름' 칸에 "예"라고 적는다. 그 뒤 5번으로 간다.
+- 자막은 사용자가 집 컴퓨터에서 받는다. 이 저장소를 고치는 서버 쪽 작업 공간에서는 유튜브 접속이 막혀 받을 수 없다 (12월 7일 확인).
+- 8번(주간 실행)에서 붙일 것: 채널의 새 영상 목록은 열쇠 없이 받을 수 있다. `https://www.youtube.com/feeds/videos.xml?channel_id=채널ID` (최근 15개만 나온다). 채널 ID는 한국투자증권 연금 `UCxG-WFQqKbV49KIs5S9T0wA`, 세금전문회계사 김희연 `UC2ByczqyZtt0Lj2DCkQuXJA`.
 - 계산식과 출처 링크는 계산 표 문서에 이미 있다. 에이전트가 따로 찾지 않는다.
 - 사용자가 정한 계산 규칙은 `wiki/rules/overseas-stock-capital-gains.md`(검증 전 초안), 환율은 `wiki/sample-person/exchange-rates.md`에 있다.
 - 순서 5번에서 사례 A~F의 달러 금액과 결제일을 가상 인물 상황 파일(`wiki/sample-person/`)로 저장소에 넣는다. 채점은 저장소만으로 하므로 사례의 입력이 저장소 안에 있어야 한다.

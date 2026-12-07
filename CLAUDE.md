@@ -50,7 +50,8 @@
 | --- | --- |
 | `docs/requirements.md` | 요구사항 원문 사본 |
 | `.claude/agents/` | 서브에이전트 (총괄, 연구, 검토, 관리) |
-| `wiki/rules/` | 검증된 규칙 문서 |
+| `wiki/claims/` | 영상과 글에서 모은 주장 (검증 전) |
+| `wiki/rules/` | 규칙 문서. 검증 상태가 적혀 있다 |
 | `wiki/sample-person/` | 가상 인물의 상황 파일 |
 | `wiki/reports/` | 주간 보고서와 분석 자료 |
 | `scripts/` | 계산과 판단 스크립트 |
