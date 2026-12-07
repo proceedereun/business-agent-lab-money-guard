@@ -11,9 +11,9 @@ A·B·D는 사용자가 계산기로 직접 검산했다. C·E·F는 같은 식�
 
 | 사례 | 인물 | 양도소득금액 (원) | 과세표준 (원) | 산출세액 (원) | 계산에 쓴 공식 자료 링크 | 계산한 날 |
 | --- | --- | --- | --- | --- | --- | --- |
-| A | 김하늘 | | | | | |
-| B | 이도윤 | | | | | |
-| C | 박서연 | | | | | |
-| D | 정민재 | | | | | |
-| E | 최유나 | | | | | |
-| F | 한지호 | | | | | |
+| A | 김하늘 | 4,540,740 | 2,040,740 | 408,148 | https://taxlaw.nts.go.kr/downloadPDFFile.do?fleId=300000000001047678&fleSn=923559 | 2026-12-07 |
+| B | 이도윤 | 3,318,777 | 818,777 | 163,755.4 | https://taxlaw.nts.go.kr/downloadPDFFile.do?fleId=300000000001047678&fleSn=923559 | 2026-12-07 |
+| C | 박서연 | 1,309,798 | 0 | 0 | https://taxlaw.nts.go.kr/downloadPDFFile.do?fleId=300000000001047678&fleSn=923559 | 2026-12-07 |
+| D | 정민재 | 2,369,570 | 0 | 0 | https://taxlaw.nts.go.kr/downloadPDFFile.do?fleId=300000000001047678&fleSn=923559 | 2026-12-07 |
+| E | 최유나 | -2,247,784 | 0 | 0 | https://taxlaw.nts.go.kr/downloadPDFFile.do?fleId=300000000001047678&fleSn=923559 | 2026-12-07 |
+| F | 한지호 | 3,281,204 | 781,204 | 156,240.8 | https://taxlaw.nts.go.kr/downloadPDFFile.do?fleId=300000000001047678&fleSn=923559 | 2026-12-07 |
