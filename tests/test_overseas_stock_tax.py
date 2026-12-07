@@ -1,0 +1,178 @@
+"""해외주식 양도소득세 계산 스크립트의 계산 방식을 확인한다.
+
+여기 숫자는 검산용 값이 아니다. 방식만 보려고 암산하기 쉽게 지어낸 수다.
+검산용 값과의 대조는 tests/test_expected_values.py 가 한다.
+"""
+
+import sys
+import unittest
+from decimal import Decimal as D
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import overseas_stock_tax as tax  # noqa: E402
+
+RATES = {"d1": D("1000"), "d2": D("1100"), "d3": D("1200.5")}
+
+
+def trade(side, date, shares, amount, fee="0", account="계좌1", stock="종목1"):
+    return {
+        "case": "X",
+        "person": "가상",
+        "account": account,
+        "stock": stock,
+        "side": side,
+        "date": date,
+        "shares": D(shares),
+        "price": D(amount) / D(shares),
+        "amount": D(amount),
+        "fee": D(fee),
+    }
+
+
+class ToWonTest(unittest.TestCase):
+    def test_drops_below_one_won(self):
+        self.assertEqual(tax.to_won(D("3.33"), D("1000.5")), D("3331"))  # 3,331.665
+
+    def test_does_not_round_up(self):
+        self.assertEqual(tax.to_won(D("1.999"), D("1000")), D("1999"))
+
+    def test_exact_value_stays(self):
+        self.assertEqual(tax.to_won(D("10.00"), D("1200.5")), D("12005"))
+
+
+class GainTest(unittest.TestCase):
+    def test_simple_buy_and_sell(self):
+        trades = [trade("매수", "d1", 10, "100", "1"), trade("매도", "d2", 10, "200", "2")]
+        # 220,000 - 100,000 - 1,000 - 2,200
+        self.assertEqual(tax.total_gain(trades, RATES), D("116800"))
+
+    def test_amount_and_fee_are_converted_separately(self):
+        trades = [trade("매수", "d3", 1, "0.01", "0.01"), trade("매도", "d3", 1, "0.03", "0")]
+        # 매도 36.015→36, 매수 대금 12.005→12, 매수 수수료 12.005→12. 합쳐서 바꾸면 24.01→24 로 같지만
+        # 0.02 를 한 번에 바꾸지 않고 각각 버리는지 본다: 36 - 12 - 12 = 12
+        self.assertEqual(tax.total_gain(trades, RATES), D("12"))
+
+    def test_first_in_first_out_with_partly_sold_lot(self):
+        trades = [
+            trade("매수", "d1", 10, "100", "1"),
+            trade("매수", "d2", 20, "400", "3"),
+            trade("매도", "d3", 15, "600", "0"),
+        ]
+        # 매도 600×1200.5 = 720,300
+        # 먼저 산 10주 전부: 100,000 + 1,000
+        # 다음 20주 가운데 5주: 대금 400×5/20=100 → 110,000, 수수료 3×5/20=0.75 → 825
+        self.assertEqual(tax.total_gain(trades, RATES), D("720300") - D("101000") - D("110825"))
+
+    def test_last_in_first_out_would_give_a_different_number(self):
+        trades = [
+            trade("매수", "d1", 10, "100"),
+            trade("매수", "d2", 10, "400"),
+            trade("매도", "d3", 10, "1000"),
+        ]
+        self.assertEqual(tax.total_gain(trades, RATES), D("1200500") - D("100000"))
+
+    def test_partly_sold_lot_is_split_in_dollars_before_converting(self):
+        trades = [trade("매수", "d1", 3, "1.00"), trade("매도", "d2", 1, "1.00")]
+        # 1.00×1/3 달러를 먼저 나눈 뒤 바꾼다: 333.33… → 333. 매도 1,100
+        self.assertEqual(tax.total_gain(trades, RATES), D("767"))
+
+    def test_rest_of_a_partly_sold_lot_is_used_by_the_next_sale(self):
+        trades = [
+            trade("매수", "d1", 4, "400"),
+            trade("매도", "d2", 1, "200"),
+            trade("매도", "d2", 3, "600"),
+        ]
+        # 220,000 - 100,000 과 660,000 - 300,000
+        self.assertEqual(tax.total_gain(trades, RATES), D("120000") + D("360000"))
+
+    def test_stocks_and_accounts_do_not_share_lots(self):
+        trades = [
+            trade("매수", "d1", 10, "100", stock="종목1"),
+            trade("매수", "d1", 10, "500", stock="종목2"),
+            trade("매도", "d2", 10, "600", stock="종목2"),
+            trade("매수", "d1", 10, "300", account="계좌2"),
+            trade("매도", "d2", 10, "400", account="계좌2"),
+        ]
+        # 종목2: 660,000-500,000, 계좌2: 440,000-300,000. 종목1은 팔지 않았다
+        self.assertEqual(tax.total_gain(trades, RATES), D("160000") + D("140000"))
+
+    def test_gain_and_loss_of_one_person_are_added_up(self):
+        trades = [
+            trade("매수", "d1", 1, "100", stock="종목1"),
+            trade("매도", "d1", 1, "400", stock="종목1"),
+            trade("매수", "d1", 1, "300", account="계좌2"),
+            trade("매도", "d1", 1, "200", account="계좌2"),
+        ]
+        self.assertEqual(tax.total_gain(trades, RATES), D("300000") - D("100000"))
+
+    def test_selling_more_than_held_is_an_error(self):
+        trades = [trade("매수", "d1", 1, "100"), trade("매도", "d2", 2, "400")]
+        with self.assertRaises(ValueError):
+            tax.total_gain(trades, RATES)
+
+    def test_missing_exchange_rate_is_an_error(self):
+        trades = [trade("매수", "d1", 1, "100"), trade("매도", "없는 날", 1, "400")]
+        with self.assertRaises(KeyError):
+            tax.total_gain(trades, RATES)
+
+
+class TaxFromGainTest(unittest.TestCase):
+    def test_deduction_is_taken_once_from_the_total(self):
+        result = tax.tax_from_gain(D("3500000"))
+        self.assertEqual(result["과세표준 (원)"], D("1000000"))
+        self.assertEqual(result["산출세액 (원)"], D("200000"))
+        self.assertEqual(result["납부할 세액 (원)"], D("200000"))
+
+    def test_tax_base_is_zero_when_gain_is_below_deduction(self):
+        result = tax.tax_from_gain(D("2499999"))
+        self.assertEqual(result["과세표준 (원)"], D("0"))
+        self.assertEqual(result["산출세액 (원)"], D("0"))
+        self.assertEqual(result["납부할 세액 (원)"], D("0"))
+
+    def test_loss_keeps_its_sign_but_tax_base_is_zero(self):
+        result = tax.tax_from_gain(D("-700000"))
+        self.assertEqual(result["양도소득금액 (원)"], D("-700000"))
+        self.assertEqual(result["과세표준 (원)"], D("0"))
+
+    def test_computed_tax_keeps_decimals_and_payable_drops_below_ten_won(self):
+        result = tax.tax_from_gain(D("2500117"))
+        self.assertEqual(result["과세표준 (원)"], D("117"))
+        self.assertEqual(result["산출세액 (원)"], D("23.4"))
+        self.assertEqual(result["납부할 세액 (원)"], D("20"))
+
+
+class ScriptRulesTest(unittest.TestCase):
+    def setUp(self):
+        self.source = (ROOT / "scripts" / "overseas_stock_tax.py").read_text(encoding="utf-8")
+
+    def test_script_does_not_read_expected_values(self):
+        self.assertNotIn("expected", self.source)
+
+    def test_script_does_not_use_float(self):
+        self.assertNotIn("float", self.source)
+
+    def test_all_six_cases_are_computed_from_repository_files(self):
+        results = tax.compute_cases()
+        self.assertEqual(sorted(results), ["A", "B", "C", "D", "E", "F"])
+        for case, result in results.items():
+            with self.subTest(case=case):
+                self.assertEqual(set(result), set(tax.COLUMNS) | {"인물"})
+                for column in tax.COLUMNS:
+                    self.assertIsInstance(result[column], D)
+
+    def test_running_the_script_prints_no_amounts_before_verification(self):
+        import io
+        from contextlib import redirect_stdout
+
+        out = io.StringIO()
+        with redirect_stdout(out):
+            tax.main()
+        self.assertIn("검증 전", out.getvalue())
+        self.assertFalse(any(ch.isdigit() for ch in out.getvalue()))
+
+
+if __name__ == "__main__":
+    unittest.main()

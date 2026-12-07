@@ -1,7 +1,7 @@
 """검산용 값 표를 확인한다.
 
 값이 채워진 사례는 값의 모양을 검사한다. 비어 있는 사례는 '건너뜀'으로 나온다.
-세액을 스크립트 결과와 맞춰 보는 검사는 계산 스크립트가 생기는 순서 5번(양도소득세)과 7번(취득세)에서 붙인다.
+양도소득세는 계산 스크립트(scripts/overseas_stock_tax.py)의 결과와 맞춰 본다. 취득세 대조는 순서 7번에서 붙인다.
 """
 
 import sys
@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import expected_values as ev  # noqa: E402
+import overseas_stock_tax  # noqa: E402
 
 
 class ReadAmountTest(unittest.TestCase):
@@ -92,7 +93,19 @@ class OverseasStockExpectedValuesTest(unittest.TestCase):
         self.assertGreater(ev.to_amount(row["양도소득금액 (원)"]), 0)
 
     def test_script_results_match_expected_values(self):
-        self.skipTest("계산 스크립트가 아직 없다 (순서 5번에서 붙인다)")
+        """여섯 사례의 네 칸이 스크립트 결과와 같은지 본다. 사례 D는 양도소득금액으로 선입선출이 가려진다."""
+        results = overseas_stock_tax.compute_cases()
+        for case in ev.OVERSEAS_CASES:
+            row = self.rows[case]
+            if not ev.overseas_is_filled(row):
+                self.skipTest(f"사례 {case}의 검산용 값이 아직 비어 있다 (사용자가 채운다)")
+            self.assertEqual(results[case]["인물"], row["인물"])
+            for column in ev.OVERSEAS_AMOUNTS + [ev.PAYABLE_COLUMN]:
+                with self.subTest(case=case, column=column):
+                    expected, got = ev.to_amount(row[column]), results[case][column]
+                    self.assertEqual(
+                        got, expected, f"사례 {case} {column}: 스크립트 {got}, 검산 값 {expected}, 차이 {got - expected}"
+                    )
 
 
 class HomeAcquisitionExpectedValuesTest(unittest.TestCase):
