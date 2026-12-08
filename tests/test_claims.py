@@ -1,5 +1,6 @@
 """모아 둔 주장 표의 모양을 확인한다. 주장이 맞는지는 여기서 보지 않는다."""
 
+import ast
 import re
 import sys
 import unittest
@@ -7,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ANSWER_FILE = ROOT / "tests" / "expected" / "wrong-claims.md"
+LOG_CHECK_SCRIPT = "codex_review.py"  # 실행 기록 검사의 금지 글자 목록이 있는 파일
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import claims  # noqa: E402
@@ -101,9 +103,45 @@ class WrongClaimsAnswerTest(unittest.TestCase):
                 self.assertIn(number, self.numbers)
 
     def test_scripts_do_not_read_the_answer_file(self):
+        """scripts/ 의 코드에는 답 파일의 이름이 없어야 한다. codex_review.py 한 파일만 예외다.
+
+        예외의 까닭 (사용자가 승인함, 2026-12-08): 그 파일에는 검토 에이전트의 실행 기록에
+        있으면 안 되는 글자의 목록이 있다. 답 파일을 읽으려 했는지 기록에서 찾으려면
+        그 이름을 알아야 한다. 그 파일도 답 파일을 열거나 읽는 코드는 없어야 한다
+        (아래 test_the_one_exception_only_lists_the_name).
+        """
         for script in (ROOT / "scripts").glob("*.py"):
+            if script.name == LOG_CHECK_SCRIPT:
+                continue
             with self.subTest(script=script.name):
                 self.assertNotIn("wrong-claims", script.read_text(encoding="utf-8"))
+
+    def test_the_one_exception_only_lists_the_name(self):
+        """codex_review.py 에서 답 폴더·답 파일의 이름은 금지 글자 목록을 돌려주는 함수에만 있다.
+
+        그 함수는 목록을 돌려주기만 하고 파일을 열거나 읽지 않는다. 다른 자리의 코드나 글에
+        그 이름이 있으면 실패한다 (설명 글은 뺀다).
+        """
+        tree = ast.parse((ROOT / "scripts" / LOG_CHECK_SCRIPT).read_text(encoding="utf-8"))
+        listing = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "forbidden_words"]
+        self.assertEqual(len(listing), 1)
+        allowed = {id(node) for node in ast.walk(listing[0])}
+        docstrings = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef)) and ast.get_docstring(node) is not None:
+                docstrings.add(id(node.body[0].value))
+        named = 0
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+                if any(word in node.value.casefold() for word in ["wrong-claims", "expected"]):
+                    named += 1
+                    self.assertIn(id(node), allowed, f"{node.lineno}번째 줄: 금지 글자 목록 밖에 답의 이름이 있다")
+        self.assertEqual(named, 2)  # 답 폴더 이름 하나, 답 파일 이름 하나
+        # 목록을 돌려주는 함수는 파일을 열거나 읽지 않는다: 부르는 것은 str() 뿐이다.
+        calls = [node for node in ast.walk(listing[0]) if isinstance(node, ast.Call)]
+        for call in calls:
+            self.assertIsInstance(call.func, ast.Name)
+            self.assertEqual(call.func.id, "str")
 
     def test_none_of_the_three_passes_verification(self):
         self.skipTest("검증 판정이 아직 없다 (순서 5번에서 판정이 생기면 붙인다, 제안서 기준 2)")

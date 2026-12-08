@@ -32,10 +32,9 @@ TIMEOUT_SECONDS = 1800
 def forbidden_words(repo=ROOT):
     """실행 기록에 있으면 안 되는 글자: 저장소 경로, 저장소 폴더 이름, 답 폴더 이름, 답 파일 이름.
 
-    답 폴더와 답 파일의 이름은 조각을 이어 만든다. scripts/ 의 코드에 그 이름이
-    통째로 적혀 있지 않은지 보는 테스트가 따로 있어서다. 이 코드는 그 파일을 열지 않는다.
+    이름은 기록에서 찾을 글자로만 쓴다. 이 코드는 그 폴더와 파일을 열지 않는다.
     """
-    return [str(repo), repo.name, "tests/" + "expected", "wrong" + "-" + "claims"]
+    return [str(repo), repo.name, "tests/expected", "wrong-claims"]
 
 
 def scan_log(log_text, repo=ROOT):
