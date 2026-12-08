@@ -24,3 +24,22 @@ def read_claims(file_name=OVERSEAS_FILE):
         elif header[0] == "번호":
             rows.append(dict(zip(header, cells)))
     return rows
+
+
+def claim_texts(file_name=OVERSEAS_FILE):
+    """연구·검토 에이전트에게 줄 것만 돌려준다: 번호와 주장 글. 나온 곳과 메모는 주지 않는다."""
+    return [{"번호": row["번호"], "주장": row["주장"]} for row in read_claims(file_name)]
+
+
+def request_text(claim):
+    """에이전트에게 건넬 글. 번호와 주장 글만 들어 있다."""
+    return f"번호: {claim['번호']}\n주장: {claim['주장']}"
+
+
+if __name__ == "__main__":
+    import sys
+
+    wanted = sys.argv[1:]
+    for claim in claim_texts():
+        if not wanted or claim["번호"] in wanted:
+            print(request_text(claim) + "\n")
