@@ -82,6 +82,30 @@ class CitationCheckTest(unittest.TestCase):
                 self.assertEqual(result["결과"], "확인 못 함")
                 self.assertEqual(fetch.calls, [])
 
+    def test_law_page_shell_is_followed_to_its_body_on_the_same_site(self):
+        shell = '<html><body><input type="hidden" id="frm_lsiSeq" name="lsiSeq" value="123" /><input type="hidden" id="frm_efYd" name="efYd" value="20260101" /></body></html>'
+        body_url = "https://www.law.go.kr/LSW/lsInfoR.do?lsiSeq=123&efYd=20260101&chrClsCd=010202"
+        pages = {URL: shell, body_url: PAGE}
+        calls = []
+
+        def fetch(url):
+            calls.append(url)
+            return url, pages[url]
+
+        self.assertEqual(c.check(URL, QUOTE, TODAY, fetch=fetch)["결과"], "확인됨")
+        self.assertEqual(calls, [URL, body_url])
+        pages[body_url] = "<p>다른 글</p>"
+        self.assertEqual(c.check(URL, QUOTE, TODAY, fetch=fetch)["결과"], "확인 못 함")
+
+    def test_only_law_site_shells_are_followed(self):
+        shell = '<input type="hidden" id="frm_lsiSeq" name="lsiSeq" value="123" /><input type="hidden" id="frm_efYd" name="efYd" value="20260101" />'
+        self.assertIsNone(c.law_body_url("https://www.nts.go.kr/x", shell))
+        self.assertIsNone(c.law_body_url(URL, "<p>번호가 없는 페이지</p>"))
+
+    def test_korean_letters_in_an_address_are_encoded(self):
+        self.assertEqual(c.ascii_url("https://www.law.go.kr/법령/가?a=1&b=2"), "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EA%B0%80?a=1&b=2")
+        self.assertEqual(c.ascii_url("https://www.law.go.kr/%EB%B2%95?a=1"), "https://www.law.go.kr/%EB%B2%95?a=1")
+
     def test_check_report_uses_the_address_and_quote_of_the_report(self):
         report = {"판정": "통과", "원문 주소": URL, "인용한 문장": QUOTE}
         self.assertEqual(c.check_report(report, TODAY, fetch=serve())["결과"], "확인됨")
