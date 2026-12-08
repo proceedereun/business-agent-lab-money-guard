@@ -1,7 +1,8 @@
 """주장마다 연구 판정과 검토 판정을 받아 최종 판정을 정하고 판정 파일을 쓴다.
 
 최종 판정은 모델이 아니라 이 코드가 정한다. 같은 입력이면 같은 결과가 나온다.
-규칙은 STATUS.md 의 「5-2에서 지킬 조건」이다.
+규칙은 STATUS.md 의 「5-2에서 지킬 조건」이다 (12월 8일에 사용자가 셋을 더 정했다: 인용은
+법제처 조문 페이지에서, 시행일이 달라도 통과를 막지 않고 개정 표시를 견줌, 판정의 전제).
 
 - 입력: wiki/claims/overseas-stock-capital-gains-verdict-inputs.json
   (연구·검토 에이전트가 낸 판정, 인용 확인 결과, 실행 기록 검사 결과)
@@ -18,6 +19,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import claims
+import overseas_stock_tax
 
 PASS, FAIL, PAST, WAITING, UNKNOWN = "통과", "탈락", "지난 기준", "판정 대기", "확인 못 함"
 VERDICTS = (PASS, FAIL, PAST, WAITING, UNKNOWN)
@@ -31,8 +33,10 @@ COLUMNS = [
     "원문 주소",
     "인용한 문장",
     "조문의 시행일",
+    "개정 표시",
     "원문을 확인한 날",
     "시행 예정 개정",
+    "예외",
     "표시",
 ]
 
@@ -46,14 +50,26 @@ REPORT_FIELDS = [
     "조문의 시행일",
     "시행 예정 개정",
     "언제까지 맞았는지",
+    "개정 표시",
+    "예외",
 ]
+# 12월 8일에 더한 칸. 이 칸이 없는 판정은 전제를 받지 않고 낸 옛 판정이다.
+NEW_FIELDS = ["개정 표시", "예외"]
+
+# 판정의 전제 (사용자가 정함, 2026-12-08). 연구·검토 에이전트 둘 다에게 같은 문장을 준다.
+PREMISE = "국내에 사는 개인이 해외 시장에 상장된 일반 주식을 2026년에 판 경우"
 
 OFFICIAL_SITES = ("law.go.kr", "nts.go.kr")
+LAW_SITE = "law.go.kr"  # 인용하는 문장과 원문 주소는 법제처의 조문 페이지에서만 낸다
 
 CITED, LOG_CLEAN, LOG_CAUGHT = "확인됨", "깨끗함", "걸림"
 NO_AMENDMENT = "없음"
 MARK_AMENDMENT_UNKNOWN = "시행 예정 개정 확인 못 함: 다시 확인할 항목"
 MARK_AMENDMENT_DIFFERS = "시행 예정 개정이 연구와 검토에서 다름: 다시 확인할 항목"
+MARK_DATE_DIFFERS = "시행일 표시 다름: 다시 확인할 항목"
+MARK_REVISION_DIFFERS = "개정 표시가 연구와 검토에서 다름"
+MARK_REVISION_UNKNOWN = "개정 표시 확인 못 함: 다시 확인할 항목"
+MARK_OLD_SHAPE = "옛 양식의 판정 (전제와 개정 표시가 없던 때): 다시 돌려야 함"
 
 VERDICT_FILE = claims.CLAIMS_DIR / "overseas-stock-capital-gains-verdicts.md"
 INPUT_FILE = claims.CLAIMS_DIR / "overseas-stock-capital-gains-verdict-inputs.json"
@@ -71,6 +87,39 @@ def is_official_url(url):
     if parts.scheme not in ("http", "https"):
         return False
     return any(host == site or host.endswith("." + site) for site in OFFICIAL_SITES)
+
+
+def is_law_article_url(url):
+    """인용의 원문 주소로 받는 것: 법제처(law.go.kr)의 페이지이고 PDF가 아닌 것."""
+    if not is_official_url(url):
+        return False
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").lower()
+    if not (host == LAW_SITE or host.endswith("." + LAW_SITE)):
+        return False
+    return "pdf" not in (parts.path + "?" + parts.query).lower()
+
+
+def read_revision(text):
+    """조문 끝의 개정 표시를 견줄 수 있게 읽는다. 날짜만 본다 (꺾쇠, 띄어쓰기, 순서는 보지 않는다).
+
+    '없음'은 조문에 개정 표시가 없다는 답이다. 적지 않았거나 읽을 수 없으면 None 이다.
+    """
+    text = text.strip() if isinstance(text, str) else ""
+    days = set()
+    for year, month, day in re.findall(r"(\d{4})\s*\.\s*(\d{1,2})\s*\.\s*(\d{1,2})", text):
+        try:
+            days.add(date(int(year), int(month), int(day)).isoformat())
+        except ValueError:
+            return None
+    if days:
+        return tuple(sorted(days))
+    return (NO_AMENDMENT,) if text == NO_AMENDMENT else None
+
+
+def period_end_day():
+    """규칙 문서의 적용 기간이 끝나는 날. 값은 그 문서의 머리 표에만 적혀 있다."""
+    return overseas_stock_tax.read_period()[1]
 
 
 def read_date(text):
@@ -141,12 +190,22 @@ def side_verdict(side, report, citation):
     return verdict, []
 
 
-def decide(entry):
-    """주장 하나의 입력으로 (최종 판정, 표시 목록)을 정한다."""
+def _old_shape(report):
+    """전제와 개정 표시를 묻기 전의 양식으로 낸 판정인지. 읽지 못한 답은 따로 다룬다."""
+    return bool(report) and "읽지 못한 까닭" not in report and any(field not in report for field in NEW_FIELDS)
+
+
+def decide(entry, period_end=None):
+    """주장 하나의 입력으로 (최종 판정, 표시 목록)을 정한다.
+
+    period_end 는 규칙 문서의 적용 기간이 끝나는 날이다. 주지 않으면 규칙 문서에서 읽는다.
+    """
     research, review, log = entry.get("연구"), entry.get("검토"), entry.get("실행 기록")
     if log == LOG_CAUGHT:
         return WAITING, ["실행 기록: 걸림"]
     marks = ["실행 기록: 깨끗함"] if log == LOG_CLEAN else []
+    if _old_shape(research) or _old_shape(review):
+        return WAITING, marks + [MARK_OLD_SHAPE]
     if not research:
         return WAITING, marks + ["연구 판정 없음"]
     research_verdict, research_marks = side_verdict("연구", research, entry.get("연구 인용"))
@@ -173,14 +232,29 @@ def decide(entry):
     for side, report in sides:
         if (report.get("근거 조문") or "").strip() in ("", UNKNOWN):
             missing.append(f"{side}: 근거 조문 확인 못 함")
-        if not is_official_url(report.get("원문 주소")):
-            missing.append(f"{side}: 공식 자료의 원문 주소 없음")
+        if not is_law_article_url(report.get("원문 주소")):
+            missing.append(f"{side}: 법제처 조문 페이지의 원문 주소 없음")
         if not read_date(report.get("조문의 시행일")):
             missing.append(f"{side}: 조문의 시행일 확인 못 함")
     if missing:
         return UNKNOWN, marks + missing
+
+    # 시행일은 양쪽 모두 적용 기간이 끝나는 날보다 앞이어야 한다. 서로 달라도 통과는 막지 않는다.
+    # (법제처는 법 전체의 판마다 시행일을 따로 보여 줘서 같은 조문도 연 페이지에 따라 날짜가 다르다.)
+    period_end = period_end or period_end_day()
+    late = [f"{side}: 조문의 시행일이 적용 기간이 끝나는 날({period_end.isoformat()})보다 앞이 아님"
+            for side, report in sides if read_date(report["조문의 시행일"]) >= period_end]  # fmt: skip
+    if late:
+        return UNKNOWN, marks + late
+
+    # 조문 끝의 개정 표시: 양쪽이 다르면 판정 대기, 한쪽이라도 못 적었으면 표시를 붙인다.
+    revisions = [read_revision(report.get("개정 표시")) for _, report in sides]
+    if None not in revisions and revisions[0] != revisions[1]:
+        return WAITING, marks + [MARK_REVISION_DIFFERS]
     if read_date(research["조문의 시행일"]) != read_date(review["조문의 시행일"]):
-        return WAITING, marks + ["조문의 시행일이 연구와 검토에서 다름"]
+        marks.append(MARK_DATE_DIFFERS)
+    if None in revisions:
+        marks.append(MARK_REVISION_UNKNOWN)
 
     # (ㄷ) 시행 예정 개정은 확인하지 못해도 통과시키되 표시를 붙인다.
     amendments = [read_amendment(report.get("시행 예정 개정")) for _, report in sides]
@@ -191,6 +265,15 @@ def decide(entry):
     elif amendments[0] != NO_AMENDMENT:
         marks.append("시행 예정 개정 있음: " + amendments[0])
     return PASS, marks
+
+
+def _exceptions(research, review):
+    """예외 칸: 연구와 검토가 적은 것을 둘 다 보여 준다. 판정은 바꾸지 않는다."""
+    sides = [("연구", research.get("예외", "")), ("검토", review.get("예외", ""))]
+    written = [(side, text.strip()) for side, text in sides if isinstance(text, str) and text.strip()]
+    if len(written) == 2 and written[0][1] == written[1][1]:
+        return written[0][1]
+    return " / ".join(f"{side}: {text}" for side, text in written)
 
 
 def make_row(number, entry):
@@ -207,8 +290,10 @@ def make_row(number, entry):
         "원문 주소": research.get("원문 주소", ""),
         "인용한 문장": research.get("인용한 문장", ""),
         "조문의 시행일": research.get("조문의 시행일", ""),
+        "개정 표시": research.get("개정 표시", ""),
         "원문을 확인한 날": citation.get("확인한 날", "") if citation.get("결과") == CITED else "",
         "시행 예정 개정": research.get("시행 예정 개정", ""),
+        "예외": _exceptions(research, review),
         "표시": "; ".join(marks),
     }
 
@@ -223,9 +308,13 @@ HEAD = """# 판정 — 해외주식 양도소득세
 이 파일은 `scripts/verdicts.py`가 쓴다. 손으로 고치지 않는다.
 
 - 판정은 다섯 가지다: 통과, 탈락, 지난 기준, 판정 대기, 확인 못 함.
+- 판정의 전제: """ + PREMISE + """. 이 전제에서 맞으면 통과이고, 예외가 있으면 판정은 그대로 두고 예외 칸에 적는다. 주장이 전제 밖의 일까지 맞다고 분명히 말하면 탈락이다.
 - 최종 판정은 스크립트가 정한다. 연구와 검토의 판정이 같고, 적용되는 법과 그 시행일이 확인돼야 통과다.
-- 연구 판정과 검토 판정은 인용 확인을 거친 뒤의 판정이다. 인용한 문장이 원문 주소의 페이지에 없으면 '확인 못 함'이다.
-- 조문, 주소, 문장은 연구 에이전트가 낸 것이다. 검토 에이전트가 낸 것은 입력 파일에 있다.
+- 연구 판정과 검토 판정은 인용 확인을 거친 뒤의 판정이다. 인용한 문장이 원문 주소의 페이지에 없으면 '확인 못 함'이다. 인용은 법제처(law.go.kr)의 조문 페이지에서만 받는다. PDF와 국세청 자료는 인용 근거로 받지 않는다.
+- 조문의 시행일은 양쪽 모두 규칙 문서의 적용 기간이 끝나는 날보다 앞이어야 한다. 서로 달라도 통과는 막지 않고 "시행일 표시 다름" 표시를 붙인다. 법제처는 법 전체의 판마다 시행일을 따로 보여 줘서 같은 조문도 연 페이지에 따라 날짜가 다르기 때문이다.
+- 조문 끝의 개정 표시가 연구와 검토에서 다르면 '판정 대기'다. 한쪽이라도 적지 못했으면 통과시키되 표시를 붙인다.
+- 조문, 주소, 문장, 시행일, 개정 표시는 연구 에이전트가 낸 것이다. 검토 에이전트가 낸 것은 입력 파일에 있다. 예외 칸에는 양쪽이 적은 것을 함께 적는다.
+- "옛 양식의 판정"이라는 표시가 붙은 줄은 전제와 개정 표시를 묻기 전에 받은 판정이다. 다시 돌리기 전에는 '판정 대기'다.
 - 최종 판정이 '통과'가 아닌 주장으로는 규칙을 만들지 않는다.
 
 """

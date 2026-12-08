@@ -30,6 +30,8 @@ def report(verdict="통과", **changes):
         "조문의 시행일": "2026-01-01",
         "시행 예정 개정": "없음",
         "언제까지 맞았는지": "",
+        "개정 표시": "<개정 2024. 12. 31.>",
+        "예외": "없음",
     }
     made.update(changes)
     return made
@@ -79,6 +81,56 @@ class OfficialUrlTest(unittest.TestCase):
                 self.assertFalse(v.is_official_url(url))
 
 
+class LawArticleUrlTest(unittest.TestCase):
+    """인용의 원문 주소는 법제처의 조문 페이지여야 한다 (사용자가 정함, 2026-12-08)."""
+
+    def test_law_site_pages(self):
+        for url in [URL, "https://law.go.kr/LSW/lsLawLinkInfo.do?lsJoLnkSeq=1&chrClsCd=010202", "https://www.law.go.kr/법령/소득세법/제110조"]:
+            with self.subTest(url=url):
+                self.assertTrue(v.is_law_article_url(url))
+
+    def test_tax_office_pages_and_pdf_files_are_not_quoted_from(self):
+        for url in [
+            "",
+            None,
+            "https://www.nts.go.kr/x",
+            "https://taxlaw.nts.go.kr/downloadPDFFile.do?fleId=1&fleSn=2#page=10",
+            "https://www.law.go.kr/LSW/lsPdfPrint.do?lsiSeq=1&efYd=20260701#page=62",
+            "https://www.law.go.kr/LSW/flDownload.do?flSeq=1&name=x.pdf",
+            "https://www.law.go.kr/x.PDF",
+            "https://blog.example.com/x",
+        ]:
+            with self.subTest(url=url):
+                self.assertFalse(v.is_law_article_url(url))
+
+
+class RevisionMarkTest(unittest.TestCase):
+    """조문 끝의 개정 표시는 날짜만 견준다. 꺾쇠와 띄어쓰기는 견주지 않는다."""
+
+    def test_same_dates_read_the_same(self):
+        first = v.read_revision("<개정 2024. 12. 31.>")
+        self.assertIsNotNone(first)
+        for text in ["개정 2024.12.31.", "＜개정 2024. 12. 31.＞", " <개정  2024. 12. 31.> "]:
+            with self.subTest(text=text):
+                self.assertEqual(v.read_revision(text), first)
+        self.assertEqual(v.read_revision("<개정 2017. 12. 19., 2020. 12. 29.>"), v.read_revision("<개정 2020. 12. 29., 2017. 12. 19.>"))
+
+    def test_different_dates_read_differently(self):
+        self.assertNotEqual(v.read_revision("<개정 2024. 12. 31.>"), v.read_revision("<개정 2023. 12. 31.>"))
+        self.assertNotEqual(v.read_revision("<개정 2024. 12. 31.>"), v.read_revision("없음"))
+
+    def test_no_mark_on_the_article_is_an_answer(self):
+        self.assertIsNotNone(v.read_revision("없음"))
+
+    def test_not_written_is_unknown(self):
+        for text in ["", None, "확인 못 함", "최근에 개정됨", "2024-13-45"]:
+            with self.subTest(text=text):
+                self.assertIsNone(v.read_revision(text))
+
+
+PERIOD_END = v.read_date("2026-12-31")
+
+
 class FinalVerdictTest(unittest.TestCase):
     def test_there_are_exactly_five_verdicts(self):
         self.assertEqual(v.VERDICTS, ("통과", "탈락", "지난 기준", "판정 대기", "확인 못 함"))
@@ -98,6 +150,15 @@ class FinalVerdictTest(unittest.TestCase):
                     self.assertEqual(final, "확인 못 함")
                     self.assertTrue(any("원문 주소" in mark for mark in marks))
 
+    def test_no_pass_when_the_address_is_not_a_law_article_page(self):
+        for url in ["https://www.nts.go.kr/x", "https://www.law.go.kr/LSW/lsPdfPrint.do?lsiSeq=1"]:
+            with self.subTest(url=url):
+                case = entry()
+                case["검토"]["원문 주소"] = url
+                final, marks = v.decide(case)
+                self.assertEqual(final, "확인 못 함")
+                self.assertTrue(any("원문 주소" in mark for mark in marks))
+
     def test_no_pass_without_article(self):
         case = entry()
         case["연구"]["근거 조문"] = "확인 못 함"
@@ -112,10 +173,74 @@ class FinalVerdictTest(unittest.TestCase):
                 self.assertEqual(final, "확인 못 함")
                 self.assertTrue(any("시행일" in mark for mark in marks))
 
-    def test_waits_when_effective_dates_differ(self):
+    def test_different_effective_dates_pass_with_a_mark(self):
+        """법제처는 법 전체의 판마다 시행일을 따로 보여 줘서 같은 조문도 연 페이지에 따라 날짜가 다르다."""
         case = entry()
-        case["검토"]["조문의 시행일"] = "2025-01-01"
-        self.assertEqual(v.decide(case)[0], "판정 대기")
+        case["검토"]["조문의 시행일"] = "2026-07-01"
+        final, marks = v.decide(case)
+        self.assertEqual(final, "통과")
+        self.assertIn(v.MARK_DATE_DIFFERS, marks)
+        self.assertIn("다시 확인할 항목", v.MARK_DATE_DIFFERS)
+        self.assertNotIn(v.MARK_DATE_DIFFERS, v.decide(entry())[1])
+
+    def test_effective_date_must_be_before_the_end_of_the_period(self):
+        for side in ["연구", "검토"]:
+            for day, passes in [("2026-12-30", True), ("2026-12-31", False), ("2027-01-01", False)]:
+                with self.subTest(side=side, day=day):
+                    case = entry()
+                    case[side]["조문의 시행일"] = day
+                    final, marks = v.decide(case, period_end=PERIOD_END)
+                    self.assertEqual(final, "통과" if passes else "확인 못 함")
+                    if not passes:
+                        self.assertTrue(any("적용 기간" in mark for mark in marks))
+
+    def test_end_of_the_period_comes_from_the_rule_document(self):
+        import overseas_stock_tax
+
+        end = overseas_stock_tax.read_period()[1]
+        case = entry()
+        case["연구"]["조문의 시행일"] = end.isoformat()
+        self.assertEqual(v.decide(case)[0], "확인 못 함")
+        self.assertEqual(v.decide(case, period_end=v.read_date("2099-01-01"))[0], "통과")
+
+    def test_waits_when_revision_marks_differ(self):
+        case = entry()
+        case["검토"]["개정 표시"] = "<개정 2023. 12. 31.>"
+        final, marks = v.decide(case)
+        self.assertEqual(final, "판정 대기")
+        self.assertIn(v.MARK_REVISION_DIFFERS, marks)
+
+    def test_same_revision_mark_written_differently_still_passes(self):
+        case = entry()
+        case["검토"]["개정 표시"] = "개정 2024.12.31."
+        self.assertEqual(v.decide(case), ("통과", ["실행 기록: 깨끗함"]))
+
+    def test_passes_with_a_mark_when_a_revision_mark_is_not_written(self):
+        for side in ["연구", "검토"]:
+            for value in ["", "확인 못 함"]:
+                with self.subTest(side=side, value=value):
+                    case = entry()
+                    case[side]["개정 표시"] = value
+                    final, marks = v.decide(case)
+                    self.assertEqual(final, "통과")
+                    self.assertIn(v.MARK_REVISION_UNKNOWN, marks)
+                    self.assertIn("다시 확인할 항목", v.MARK_REVISION_UNKNOWN)
+
+    def test_exceptions_do_not_change_the_verdict(self):
+        case = entry()
+        case["연구"]["예외"] = "지어낸 예외: 다른 세율이 적용되는 주식"
+        self.assertEqual(v.decide(case), ("통과", ["실행 기록: 깨끗함"]))
+
+    def test_reports_in_the_old_shape_wait_for_a_new_run(self):
+        """전제와 개정 표시가 없던 때의 판정은 새 규칙으로 통과시키지 않는다."""
+        for side in ["연구", "검토"]:
+            for field in ["개정 표시", "예외"]:
+                with self.subTest(side=side, field=field):
+                    case = entry()
+                    del case[side][field]
+                    final, marks = v.decide(case)
+                    self.assertEqual(final, "판정 대기")
+                    self.assertIn(v.MARK_OLD_SHAPE, marks)
 
     def test_waits_when_verdicts_differ(self):
         for research, review in itertools.permutations(["통과", "탈락", "지난 기준", "확인 못 함"], 2):
@@ -242,6 +367,10 @@ class ReportShapeTest(unittest.TestCase):
         broken = report()
         del broken["원문 주소"]
         self.assertTrue(v.report_problems(broken))
+        for field in ["개정 표시", "예외"]:
+            broken = report()
+            del broken[field]
+            self.assertTrue(v.report_problems(broken))
         with self.assertRaises(ValueError):
             v.parse_report("{}")
         with self.assertRaises(ValueError):
@@ -270,8 +399,10 @@ class VerdictFileTest(unittest.TestCase):
                 "원문 주소",
                 "인용한 문장",
                 "조문의 시행일",
+                "개정 표시",
                 "원문을 확인한 날",
                 "시행 예정 개정",
+                "예외",
                 "표시",
             ],
         )
@@ -299,7 +430,7 @@ class VerdictFileTest(unittest.TestCase):
         for row in self.rows:
             if row["최종 판정"] == "통과":
                 with self.subTest(claim=row["번호"]):
-                    self.assertTrue(v.is_official_url(row["원문 주소"]))
+                    self.assertTrue(v.is_law_article_url(row["원문 주소"]))
                     self.assertTrue(v.read_date(row["조문의 시행일"]))
                     self.assertTrue(row["원문을 확인한 날"])
 
@@ -308,8 +439,17 @@ class VerdictFileTest(unittest.TestCase):
         rows = [line for line in text.splitlines() if line.startswith("| C")]
         self.assertEqual(len(rows), 2)
         self.assertIn("| C01 | 통과 | 통과 | 통과 | 가상법 제1조 제1항 | " + URL, rows[0])
-        self.assertIn("| 2026-01-01 | 2026-12-08 | 없음 | 실행 기록: 깨끗함 |", rows[0])
+        self.assertIn("| 2026-01-01 | <개정 2024. 12. 31.> | 2026-12-08 | 없음 | 없음 | 실행 기록: 깨끗함 |", rows[0])
         self.assertIn("| C02 |  |  | 판정 대기 |", rows[1])
+
+    def test_exceptions_of_both_sides_are_shown(self):
+        case = entry()
+        case["연구"]["예외"] = "지어낸 예외 하나"
+        row = [line for line in v.render({"C01": case}, numbers=["C01"]).splitlines() if line.startswith("| C01")][0]
+        self.assertIn("| 연구: 지어낸 예외 하나 / 검토: 없음 |", row)
+
+    def test_file_says_the_premise(self):
+        self.assertIn(v.PREMISE, self.text)
 
     def test_table_bars_inside_values_do_not_break_the_table(self):
         case = entry()

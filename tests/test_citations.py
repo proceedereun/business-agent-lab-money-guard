@@ -67,8 +67,28 @@ class CitationCheckTest(unittest.TestCase):
                 fetch = serve()
                 result = c.check(url, QUOTE, TODAY, fetch=fetch)
                 self.assertEqual(result["결과"], "확인 못 함")
-                self.assertEqual(result["까닭"], "공식 자료의 주소가 아니다")
+                self.assertEqual(result["까닭"], c.NOT_A_LAW_PAGE)
                 self.assertEqual(fetch.calls, [])
+
+    def test_quotes_come_from_law_article_pages_only(self):
+        """국세청 페이지와 PDF는 인용 근거로 받지 않는다 (사용자가 정함, 2026-12-08). 열어 보지도 않는다."""
+        for url in [
+            "https://www.nts.go.kr/nts/cm/cntnts/cntntsView.do?mi=2312",
+            "https://taxlaw.nts.go.kr/downloadPDFFile.do?fleId=1&fleSn=2#page=10",
+            "https://www.law.go.kr/LSW/lsPdfPrint.do?lsiSeq=1&efYd=20260701#page=62",
+        ]:
+            with self.subTest(url=url):
+                fetch = serve()
+                result = c.check(url, QUOTE, TODAY, fetch=fetch)
+                self.assertEqual(result["결과"], "확인 못 함")
+                self.assertEqual(result["까닭"], c.NOT_A_LAW_PAGE)
+                self.assertEqual(fetch.calls, [])
+        self.assertIn("법제처", c.NOT_A_LAW_PAGE)
+
+    def test_page_that_moved_to_the_tax_office_or_a_pdf_does_not_count(self):
+        for final_url in ["https://www.nts.go.kr/x", "https://www.law.go.kr/LSW/lsPdfPrint.do?lsiSeq=1"]:
+            with self.subTest(final_url=final_url):
+                self.assertEqual(c.check(URL, QUOTE, TODAY, fetch=serve(final_url=final_url))["결과"], "확인 못 함")
 
     def test_page_that_moved_to_another_site_does_not_count(self):
         result = c.check(URL, QUOTE, TODAY, fetch=serve(final_url="https://example.com/x"))
@@ -118,6 +138,7 @@ class CitationCheckTest(unittest.TestCase):
         good = {
             "번호": "C99", "판정": "통과", "근거 조문": "가상법 제1조", "원문 주소": URL,
             "인용한 문장": QUOTE, "조문의 시행일": "2026-01-01", "시행 예정 개정": "없음", "언제까지 맞았는지": "",
+            "개정 표시": "<개정 2025. 12. 23.>", "예외": "없음",
         }
         entry = {"연구": good, "검토": dict(good), "실행 기록": "깨끗함"}
         entry["연구 인용"] = c.check_report(good, TODAY, fetch=serve())

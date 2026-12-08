@@ -40,6 +40,17 @@ class ResearcherAgentTest(unittest.TestCase):
         for verdict in ["통과", "탈락", "지난 기준", "확인 못 함"]:
             self.assertIn(f"`{verdict}`", self.body)
 
+    def test_judges_under_the_premise_the_user_set(self):
+        """전제는 사용자가 정했다 (2026-12-08). 검토 에이전트에게 주는 글과 같은 문장이다."""
+        self.assertIn(verdicts.PREMISE, self.body)
+        for words in ["전제 밖", "예외"]:
+            self.assertIn(words, self.body)
+
+    def test_quotes_come_from_law_article_pages_not_pdf(self):
+        for words in ["조문 페이지", "PDF", "인용 근거로 내지 않는다", "개정 표시"]:
+            with self.subTest(words=words):
+                self.assertIn(words, self.body)
+
     def test_says_the_three_checks_and_no_answers_from_memory(self):
         for words in ["(ㄱ)", "(ㄴ)", "(ㄷ)", "기억으로 답하지 않는다", "2026년 거래에 적용되는 법", "law.go.kr", "nts.go.kr"]:
             with self.subTest(words=words):

@@ -27,6 +27,8 @@ REPORT = {
     "조문의 시행일": "2026-01-01",
     "시행 예정 개정": "없음",
     "언제까지 맞았는지": "",
+    "개정 표시": "<개정 2025. 12. 23.>",
+    "예외": "없음",
 }
 TODAY = "2026-12-08"
 
@@ -83,8 +85,9 @@ class PromptTest(unittest.TestCase):
 
     def test_gives_nothing_else_from_the_research(self):
         research = dict(REPORT, **{"조문의 시행일": "2025-03-03", "시행 예정 개정": "2028-08-08 " + URL + "&x=1"})
+        research.update({"개정 표시": "<개정 2019. 9. 9.>", "예외": "지어낸 예외 하나"})
         prompt = r.build_prompt(CLAIM, research)
-        for kept_back in [QUOTE, "2025-03-03", "2028-08-08", "&x=1"]:
+        for kept_back in [QUOTE, "2025-03-03", "2028-08-08", "&x=1", "2019. 9. 9.", "지어낸 예외 하나"]:
             self.assertNotIn(kept_back, prompt)
 
     def test_does_not_name_the_repository_or_the_answers(self):
@@ -97,6 +100,15 @@ class PromptTest(unittest.TestCase):
             self.assertIn(piece, self.prompt)
         for field in verdicts.REPORT_FIELDS:
             self.assertIn(f'"{field}"', self.prompt)
+
+    def test_gives_the_same_premise_as_the_research_agent(self):
+        self.assertIn(verdicts.PREMISE, self.prompt)
+        self.assertIn("전제 밖", self.prompt)
+        self.assertIn("탈락", self.prompt)
+
+    def test_quotes_come_from_law_article_pages_not_pdf(self):
+        for piece in ["조문 페이지", "PDF", "인용 근거로 내지 않는다", "개정 표시"]:
+            self.assertIn(piece, self.prompt)
 
     def test_refuses_a_prompt_that_would_leak(self):
         leaky = dict(CLAIM, 주장=f"{ROOT} 를 보라")
