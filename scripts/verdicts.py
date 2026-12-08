@@ -262,8 +262,8 @@ def record(number, key, value, path=None):
     return inputs
 
 
-def write_verdict_file():
-    VERDICT_FILE.write_text(render(load_inputs()), encoding="utf-8")
+def write_verdict_file(inputs_path=None, verdict_path=None, numbers=None):
+    (verdict_path or VERDICT_FILE).write_text(render(load_inputs(inputs_path), numbers), encoding="utf-8")
 
 
 if __name__ == "__main__":

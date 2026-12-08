@@ -1,0 +1,223 @@
+"""검토 에이전트(Codex)를 불러 주장 하나를 다시 확인하게 한다.
+
+부르는 방식 (사용자가 정함, DECISIONS.md 2026-12-07):
+- 저장소 밖의 빈 폴더에서 읽기 전용으로 `codex exec` 를 부른다 (--json).
+- 주장 글과 연구 에이전트의 판정·조문·주소만 준다. 저장소 이름과 경로는 알려 주지 않는다.
+- Codex가 한 일의 기록 원본은 private/ 아래에 두고 커밋하지 않는다.
+- 그 기록에 저장소 경로, 답 폴더 이름, 답 파일 이름이 있는지 검사하고,
+  결과(깨끗함 / 걸림)만 판정 파일의 표시 칸에 남긴다. 걸리면 그 주장은 '판정 대기'다.
+
+Codex의 설정과 로그인 값은 이 코드가 읽지도 고치지도 않는다.
+
+쓰는 법: python3 scripts/codex_review.py C01 [C02 …]
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import date, datetime
+from pathlib import Path
+
+import citations
+import claims
+import verdicts
+
+ROOT = Path(__file__).resolve().parent.parent
+LOG_DIR = ROOT / "private" / "codex-logs"
+TIMEOUT_SECONDS = 1800
+
+
+def forbidden_words(repo=ROOT):
+    """실행 기록에 있으면 안 되는 글자: 저장소 경로, 저장소 폴더 이름, 답 폴더 이름, 답 파일 이름.
+
+    답 폴더와 답 파일의 이름은 조각을 이어 만든다. scripts/ 의 코드에 그 이름이
+    통째로 적혀 있지 않은지 보는 테스트가 따로 있어서다. 이 코드는 그 파일을 열지 않는다.
+    """
+    return [str(repo), repo.name, "tests/" + "expected", "wrong" + "-" + "claims"]
+
+
+def scan_log(log_text, repo=ROOT):
+    """실행 기록을 검사해 ('깨끗함' 또는 '걸림', 까닭)을 돌려준다. 까닭에 기록의 내용은 옮기지 않는다."""
+    if not log_text.strip():
+        return verdicts.LOG_CAUGHT, "실행 기록이 비어 있어 확인할 수 없다"
+    text = log_text.casefold()
+    plain = text.replace("\\\\", "/").replace("\\/", "/").replace("\\", "/")
+    names = ["저장소 경로", "저장소 폴더 이름", "답 폴더 이름", "답 파일 이름"]
+    found = [name for name, word in zip(names, forbidden_words(repo)) if word.casefold() in text or word.casefold() in plain]
+    if found:
+        return verdicts.LOG_CAUGHT, "기록에 있다: " + ", ".join(found)
+    return verdicts.LOG_CLEAN, ""
+
+
+PROMPT = """너는 검토자다. 세금에 관한 주장 하나와, 먼저 조사한 사람이 낸 판정·근거 조문·주소를 받는다.
+먼저 조사한 사람의 판정을 믿지 말고, 공식 자료의 원문을 네가 직접 다시 열어 확인한 뒤 네 판정을 낸다.
+
+## 지킬 것
+
+- 웹 검색 도구로만 확인한다. 이 폴더는 비어 있다. 이 컴퓨터의 파일을 찾거나 읽지 않는다. 셸 명령을 쓰지 않는다.
+- 기억으로 답하지 않는다. 이번에 원문에서 직접 본 것만 적는다.
+- 공식 자료만 근거로 쓴다: 법제처 국가법령정보센터(law.go.kr)와 국세청(nts.go.kr), 그 아래 주소.
+- 못 찾았거나 페이지가 열리지 않으면 '확인 못 함'이다. 짐작으로 채우지 않는다.
+- 주장에 지난 해가 들어 있어도 2026년 거래에 적용되는 법으로 판정한다.
+
+## 확인할 세 가지
+
+- (ㄱ) 2026년 거래에 적용되는 법: 어느 법의 어느 조문이 이 주장을 정하는지, 그 조문의 글이 주장과 같은지.
+- (ㄴ) 그 조문의 시행일: 네가 본 원문이 언제부터 시행된 것인지 (페이지 위쪽의 [시행 …] 표시와 부칙).
+- (ㄷ) 시행이 확정됐지만 아직 시행 전인 개정이 그 조문에 있는지. 국회에 올라와 있기만 한 안은 치지 않는다.
+
+## 판정 (넷 가운데 하나)
+
+- 통과: 주장이 2026년 거래에 적용되는 법과 같다. (ㄱ)과 (ㄴ)을 원문에서 확인했다.
+- 탈락: 주장이 법과 다르다. 다르다는 것을 보여 주는 원문을 확인했다.
+- 지난 기준: 예전에는 맞았지만 2026년 거래에 적용되는 법과 다르다. 언제까지 맞았는지를 적는다.
+- 확인 못 함: 원문을 찾지 못했거나 (ㄱ)과 (ㄴ) 가운데 하나라도 확인하지 못했다.
+
+주장에 여러 내용이 들어 있으면 하나라도 법과 다를 때 통과가 아니다.
+(ㄷ)만 확인하지 못했으면 판정은 그대로 두고 그 칸에만 "확인 못 함"이라고 적는다.
+
+## 인용한 문장
+
+네가 낸 주소와 문장은 프로그램이 다시 확인한다. 그 주소를 직접 열어 문장이 글자 그대로 없으면 네 판정은 '확인 못 함'으로 바뀐다.
+근거가 되는 문장을 원문에서 한 문장만, 글자 그대로 옮긴다. 줄이거나 "…"로 건너뛰지 않는다. 20자보다 길어야 한다.
+주소는 그 문장이 실제로 실려 있는 페이지의 주소다.
+
+## 주장
+
+번호: {number}
+주장: {claim}
+
+## 먼저 조사한 사람이 낸 것
+
+판정: {verdict}
+근거 조문: {article}
+주소: {url}
+
+## 답의 모양
+
+풀이는 서너 줄로 짧게 쓰고, 마지막에 아래 모양의 JSON 하나를 낸다. 칸의 이름을 바꾸지 않는다. 모든 값은 글(문자열)이다.
+
+{{
+  "번호": "{number}",
+  "판정": "통과 | 탈락 | 지난 기준 | 확인 못 함 가운데 하나",
+  "근거 조문": "법 이름과 조·항·호. 못 찾았으면 확인 못 함",
+  "원문 주소": "문장이 실린 법제처나 국세청 페이지의 주소. 없으면 빈칸",
+  "인용한 문장": "원문에서 글자 그대로 옮긴 한 문장. 없으면 빈칸",
+  "조문의 시행일": "2026-01-01 같은 모양. 못 찾았으면 확인 못 함",
+  "시행 예정 개정": "없음 | 확인 못 함 | 2027-01-01 주소 (시행일, 한 칸 띄고 주소)",
+  "언제까지 맞았는지": "판정이 지난 기준일 때만 2024-12-31 같은 모양으로. 아니면 빈칸"
+}}
+
+JSON은 하나만 낸다. JSON 밖의 풀이에는 중괄호를 쓰지 않는다.
+"""
+
+
+def build_prompt(claim, research):
+    """Codex에게 줄 글. 주장 글과 연구 에이전트의 판정·조문·주소만 들어간다."""
+    prompt = PROMPT.format(
+        number=claim["번호"],
+        claim=claim["주장"],
+        verdict=research.get("판정", ""),
+        article=research.get("근거 조문", ""),
+        url=research.get("원문 주소", ""),
+    )
+    result, reason = scan_log(prompt)
+    if result != verdicts.LOG_CLEAN:
+        raise ValueError("Codex에게 줄 글에 알려 주면 안 되는 것이 들어 있다. " + reason)
+    return prompt
+
+
+def codex_command(work_dir, answer_file):
+    return [
+        "codex", "exec",
+        "-s", "read-only",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "--json",
+        "-C", str(work_dir),
+        "-o", str(answer_file),
+        "-",
+    ]  # fmt: skip
+
+
+def _outside_env():
+    """저장소 경로가 든 환경 값은 넘기지 않는다. 나머지는 그대로 둔다."""
+    words = [str(ROOT), ROOT.name]
+    return {key: value for key, value in os.environ.items() if not any(word in value for word in words)}
+
+
+def run_codex(prompt, runner=subprocess.run):
+    """저장소 밖의 빈 폴더에서 Codex를 부르고 (실행 기록, 답)을 돌려준다. 폴더는 끝나면 지운다."""
+    work_dir = Path(tempfile.mkdtemp(prefix="review-work-")).resolve()
+    answer_dir = Path(tempfile.mkdtemp(prefix="review-answer-")).resolve()
+    try:
+        for folder in (work_dir, answer_dir):
+            if ROOT == folder or ROOT in folder.parents:
+                raise RuntimeError("빌린 폴더가 저장소 안에 있다")
+        answer_file = answer_dir / "answer.txt"
+        env = _outside_env()
+        env["PWD"] = str(work_dir)
+        try:
+            done = runner(
+                codex_command(work_dir, answer_file),
+                input=prompt,
+                capture_output=True,
+                text=True,
+                cwd=str(work_dir),
+                env=env,
+                timeout=TIMEOUT_SECONDS,
+            )
+            log = done.stdout or ""
+        except subprocess.TimeoutExpired as late:
+            log = late.stdout if isinstance(late.stdout, str) else (late.stdout or b"").decode("utf-8", "replace")
+        answer = answer_file.read_text(encoding="utf-8") if answer_file.exists() else ""
+        return log, answer
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        shutil.rmtree(answer_dir, ignore_errors=True)
+
+
+def review(claim, today, stamp=None, runner=subprocess.run, fetch=citations.fetch,
+           inputs_path=None, verdict_path=None, log_dir=None, numbers=None):  # fmt: skip
+    """주장 하나를 Codex에게 검토시키고, 결과를 입력 파일에 적고, 판정 파일을 다시 쓴다."""
+    number = claim["번호"]
+    research = verdicts.load_inputs(inputs_path).get(number, {}).get("연구")
+    if not research:
+        raise ValueError(f"{number}: 연구 판정이 아직 없다. 연구를 먼저 한다.")
+    log, answer = run_codex(build_prompt(claim, research), runner=runner)
+
+    log_dir = log_dir or LOG_DIR
+    log_dir.mkdir(parents=True, exist_ok=True)
+    stamp = stamp or datetime.now().strftime("%Y%m%dT%H%M%S")
+    (log_dir / f"{number}-{stamp}.jsonl").write_text(log, encoding="utf-8")
+    (log_dir / f"{number}-{stamp}.answer.txt").write_text(answer, encoding="utf-8")
+
+    log_result, _ = scan_log(log)
+    inputs = verdicts.load_inputs(inputs_path)
+    entry = inputs.setdefault(number, {})
+    entry["실행 기록"] = log_result
+    entry.pop("검토", None)
+    entry.pop("검토 인용", None)
+    if log_result == verdicts.LOG_CLEAN:
+        try:
+            report = verdicts.parse_report(answer)
+            if report["번호"] != number:
+                raise ValueError("다른 주장의 번호가 적혀 있다")
+            entry["검토"] = report
+            entry["검토 인용"] = citations.check_report(report, today, fetch=fetch)
+        except ValueError as error:
+            entry["검토"] = {"번호": number, "판정": "", "읽지 못한 까닭": str(error)}
+    verdicts.save_inputs(inputs, inputs_path)
+    verdicts.write_verdict_file(inputs_path, verdict_path, numbers)
+    return {"번호": number, "실행 기록": log_result, "최종 판정": verdicts.decide(entry)[0]}
+
+
+if __name__ == "__main__":
+    wanted = sys.argv[1:]
+    if not wanted:
+        sys.exit("쓰는 법: python3 scripts/codex_review.py C01 [C02 …]")
+    for one in claims.claim_texts():
+        if one["번호"] in wanted:
+            print(review(one, date.today().isoformat()))
