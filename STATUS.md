@@ -20,7 +20,7 @@ Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트�
 - 총괄 판단 임시 실행: `python3 scripts/orchestrator_stub.py`
 - 테스트 전체: `python3 -m unittest discover -s tests`
 
-지금 테스트는 181개 중 179개 통과, 2개 건너뜀이다 (12월 8일). 건너뛴 것은 틀린 주장 3개가 검증에서 떨어지는지 보는 검사(판정이 생기면 붙임)와 취득세다.
+지금 테스트는 195개 중 193개 통과, 2개 건너뜀이다 (12월 8일). 건너뛴 것은 틀린 주장 3개가 검증에서 떨어지는지 보는 검사(판정이 생기면 붙임)와 취득세다.
 
 ## 계산 스크립트 (12월 7일)
 
@@ -110,14 +110,20 @@ Codex의 남은 사용량은 `codex exec`의 출력에 나오지 않아 보지 �
 | 인용 확인 | `scripts/citations.py` | 원문 주소를 직접 받아 인용한 문장이 있는지 본다. law.go.kr, nts.go.kr만 받는다 |
 | 연구 에이전트 | `.claude/agents/researcher.md` | 도구는 웹 검색과 웹 페이지 읽기뿐. 번호와 주장 글만 받는다 |
 | 주장 글 뽑기 | `python3 scripts/claims.py C01` | 번호와 주장 글만 나온다 |
+| 연구 판정 적기 | `python3 scripts/research_record.py C01 <답 파일>` | 연구 에이전트의 답을 입력 파일에 적고 인용을 확인한다. 답 원문은 `private/research-logs/`에 둔다 (12월 8일에 만듦) |
 | 검토 부르기 | `python3 scripts/codex_review.py C01` | 저장소 밖 빈 폴더에서 Codex를 부르고, 실행 기록을 `private/codex-logs/`에 두고 검사한다 |
 
-주장 하나를 돌리는 순서 (다음 대화에서 한다):
+주장 하나를 돌리는 순서 (C03을 예로. 12월 8일에 명령으로 다시 적음. 같은 글이 `scripts/research_record.py`의 머리에도 있다):
 
-1. `python3 scripts/claims.py C01`로 번호와 주장 글을 뽑아 `researcher` 에이전트에게 준다.
-2. 답 끝의 JSON을 `verdicts.parse_report`로 읽어 입력 파일의 "연구"에 적는다 (`verdicts.record`).
-3. `citations.check_report`로 인용을 확인해 "연구 인용"에 적는다.
-4. `python3 scripts/codex_review.py C01`을 돌린다. 검토 판정, 검토의 인용 확인, 실행 기록 검사 결과가 적히고 판정 파일이 다시 쓰인다.
+1. 주장 글 뽑기: `python3 scripts/claims.py C03`
+2. Claude Code에서 `researcher` 에이전트를 부르고 1의 출력(번호와 주장 글)만 그대로 준다. 다른 말은 붙이지 않는다.
+3. 에이전트의 답을 글 파일로 저장한다. 자리는 커밋되지 않는 곳으로 한다 (예: `private/research-logs/C03.txt`).
+4. 연구 판정 적기와 연구의 인용 확인: `python3 scripts/research_record.py C03 private/research-logs/C03.txt`
+   - 답을 파일 대신 붙여 넣으려면 파일 자리에 `-`를 적는다: `python3 scripts/research_record.py C03 -`
+   - 입력 파일의 "연구", "연구 인용"이 적히고, 그 주장의 지난 검토 결과는 지워지고, 판정 파일이 다시 쓰인다.
+5. 검토, 실행 기록 검사, 검토의 인용 확인, 최종 판정: `python3 scripts/codex_review.py C03`
+6. 결과 보기: `wiki/claims/overseas-stock-capital-gains-verdicts.md`의 C03 줄. 판정 파일만 다시 쓰려면 `python3 scripts/verdicts.py`
+7. 테스트: `python3 -m unittest discover -s tests`
 
 직접 받아 보고 알게 된 것: 법제처의 흔한 주소(`law.go.kr/법령/소득세법/제110조`)는 겉 틀만 오고 조문 글은 같은 사이트의 본문 주소에서 따로 온다. 인용 확인은 본문까지 받아서 본다. 소득세법 제110조 제1항의 문장으로 돌려 보니 맞는 문장은 확인됨, 숫자 하나를 바꾼 문장은 확인 못 함이 나왔다.
 
