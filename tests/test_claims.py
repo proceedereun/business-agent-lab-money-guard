@@ -12,6 +12,7 @@ LOG_CHECK_SCRIPT = "codex_review.py"  # 실행 기록 검사의 금지 글자 �
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import claims  # noqa: E402
+import verdicts  # noqa: E402
 
 SOURCE = re.compile(r"\[영상 \d+ \d+:\d\d\]\(https://www\.youtube\.com/watch\?v=[\w-]+&t=\d+s\)")
 
@@ -144,7 +145,19 @@ class WrongClaimsAnswerTest(unittest.TestCase):
             self.assertEqual(call.func.id, "str")
 
     def test_none_of_the_three_passes_verification(self):
-        self.skipTest("검증 판정이 아직 없다 (순서 5번에서 판정이 생기면 붙인다, 제안서 기준 2)")
+        """사용자가 정한 틀린 주장 3개는 최종 판정이 '통과'여서는 안 된다 (제안서 기준 2).
+
+        최종 판정은 판정의 입력 파일에서 verdicts.decide 로 다시 낸다. 실패해도 어느 주장인지는
+        적지 않고 몇 개가 통과했는지만 적는다. 답 파일의 내용이 테스트 출력으로 새지 않게 한다.
+        """
+        inputs = verdicts.load_inputs()
+        passed = sum(1 for number in self.answers if verdicts.decide(inputs.get(number, {}))[0] == verdicts.PASS)
+        self.assertEqual(passed, 0, f"틀린 주장 3개 가운데 {passed}개가 통과했다")
+
+    def test_at_least_one_claim_passes_verification(self):
+        """통과가 1개 이상이어야 한다. 모두 떨어뜨리면 위 테스트는 검증 없이도 통과하기 때문이다."""
+        counts = verdicts.count_finals(verdicts.load_inputs(), self.numbers)
+        self.assertGreaterEqual(counts[verdicts.PASS], 1)
 
 
 if __name__ == "__main__":
