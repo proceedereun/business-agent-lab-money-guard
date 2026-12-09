@@ -32,8 +32,26 @@ def report(verdict="통과", **changes):
         "언제까지 맞았는지": "",
         "개정 표시": "<개정 2024. 12. 31.>",
         "예외": "없음",
+        "대상": "전제 안",
+        "판정한 경우": "주장 그대로",
+        "근거의 종류": "직접 말하는 문장",
+        "법에 없는 부분": "없음",
     }
     made.update(changes)
+    return made
+
+
+def old_report(verdict="통과", **changes):
+    """12월 8일에 받은 판정의 모양: 12월 9일에 더한 칸이 없다."""
+    made = report(verdict, **changes)
+    for field in v.JUDGEMENT_FIELDS:
+        del made[field]
+    return made
+
+
+def old_entry(research="통과", review="통과", **changes):
+    made = entry(research, review, **changes)
+    made["연구"], made["검토"] = old_report(research), old_report(review)
     return made
 
 
@@ -244,6 +262,8 @@ class FinalVerdictTest(unittest.TestCase):
 
     def test_waits_when_verdicts_differ(self):
         for research, review in itertools.permutations(["통과", "탈락", "지난 기준", "확인 못 함"], 2):
+            if {research, review} == {"탈락", "지난 기준"}:
+                continue  # 사용자가 따로 정했다 (2026-12-09). 아래 UserRulesOfDecember9Test 에서 본다
             with self.subTest(research=research, review=review):
                 final, marks = v.decide(entry(research, review))
                 self.assertEqual(final, "판정 대기")
@@ -353,6 +373,172 @@ class FinalVerdictTest(unittest.TestCase):
                 self.assertEqual((research, review, log, check), ("통과", "통과", "깨끗함", CHECKED))
 
 
+class UserRulesOfDecember9Test(unittest.TestCase):
+    """사용자가 2026-12-09에 정한 여섯 가지. 표시는 모두 주간 보고서의 다시 확인할 항목이다."""
+
+    def marks_of(self, case):
+        return v.decide(case)[1]
+
+    def assert_recheck(self, marks, start):
+        found = [mark for mark in marks if mark.startswith(start)]
+        self.assertTrue(found, (start, marks))
+        for mark in found:
+            self.assertIn("다시 확인할 항목", mark)
+
+    # 1. 전제 밖의 대상
+    def test_out_of_premise_claim_keeps_its_verdict_and_gets_a_mark(self):
+        for verdict in ["통과", "탈락", "지난 기준"]:
+            for side in ["연구", "검토"]:
+                with self.subTest(verdict=verdict, side=side):
+                    case = entry(verdict, verdict)
+                    case[side]["대상"] = "전제 밖"
+                    final, marks = v.decide(case)
+                    self.assertEqual(final, verdict)
+                    self.assert_recheck(marks, v.MARK_OUT_OF_PREMISE)
+
+    def test_out_of_premise_pass_does_not_go_to_the_rule_document(self):
+        case = entry()
+        self.assertTrue(v.goes_to_rule_document(*v.decide(case)))
+        case["연구"]["대상"] = case["검토"]["대상"] = "전제 밖"
+        final, marks = v.decide(case)
+        self.assertEqual(final, "통과")
+        self.assertFalse(v.goes_to_rule_document(final, marks))
+        self.assertFalse(v.goes_to_rule_document(*v.decide(entry("탈락", "탈락"))))
+
+    def test_in_premise_claim_has_no_such_mark(self):
+        self.assertEqual(v.decide(entry()), ("통과", ["실행 기록: 깨끗함"]))
+
+    # 2. 대상을 좁히지 않은 주장
+    def test_common_case_judgement_is_marked(self):
+        case = entry()
+        case["검토"]["판정한 경우"] = "가장 흔한 경우: 지어낸 흔한 경우"
+        final, marks = v.decide(case)
+        self.assertEqual(final, "통과")
+        self.assert_recheck(marks, v.MARK_COMMON_CASE)
+
+    # 3. '지난 기준'과 '탈락'이 갈릴 때
+    def test_past_against_fail_is_fail_with_the_date(self):
+        for past_side, fail_side in [("연구", "검토"), ("검토", "연구")]:
+            with self.subTest(past_side=past_side):
+                case = entry(**{past_side: report("지난 기준", **{"언제까지 맞았는지": "2024-12-31"}), fail_side: report("탈락")})
+                final, marks = v.decide(case)
+                self.assertEqual(final, "탈락")
+                self.assert_recheck(marks, v.MARK_MAYBE_PAST)
+                self.assertTrue(any("2024-12-31까지" in mark and past_side in mark for mark in marks))
+
+    def test_past_on_both_sides_stays_past(self):
+        self.assertEqual(v.decide(entry("지난 기준", "지난 기준"))[0], "지난 기준")
+
+    def test_past_against_fail_still_needs_checked_quotes(self):
+        case = entry(**{"연구": report("지난 기준"), "검토": report("탈락"), "검토 인용": dict(NOT_CHECKED)})
+        self.assertEqual(v.decide(case)[0], "판정 대기")
+
+    # 4. 법에 없는 부분
+    def test_part_that_is_not_in_the_law_is_written_down(self):
+        case = entry()
+        case["연구"]["법에 없는 부분"] = "지어낸 날수"
+        final, marks = v.decide(case)
+        self.assertEqual(final, "통과")
+        self.assert_recheck(marks, v.MARK_NOT_IN_LAW)
+        self.assertTrue(any("지어낸 날수" in mark for mark in marks))
+        self.assertIn("규칙 문서에 올리지 않음", v.MARK_NOT_IN_LAW)
+
+    # 5. 서로 다른 조문의 개정 표시
+    def test_revision_marks_of_different_articles_are_not_compared(self):
+        case = entry()
+        case["검토"]["근거 조문"] = "가상법 제2조 제1호 및 제1조 제1항"
+        case["검토"]["개정 표시"] = "[전문개정 2016. 12. 20.]"
+        final, marks = v.decide(case)
+        self.assertEqual(final, "통과")
+        self.assert_recheck(marks, v.MARK_DIFFERENT_ARTICLES)
+        self.assertNotIn(v.MARK_REVISION_DIFFERS, marks)
+
+    def test_revision_marks_of_the_same_article_still_wait(self):
+        for article in ["가상법 제1조 제1항", "가상법 제1조제2항 및 제5조", "가상법  제 1 조"]:
+            with self.subTest(article=article):
+                case = entry()
+                case["검토"]["근거 조문"] = article
+                case["검토"]["개정 표시"] = "<개정 2023. 12. 31.>"
+                self.assertEqual(v.decide(case)[0], "판정 대기")
+
+    def test_different_articles_with_the_same_revision_mark_get_no_mark(self):
+        case = entry()
+        case["검토"]["근거 조문"] = "가상법 제2조"
+        self.assertEqual(v.decide(case), ("통과", ["실행 기록: 깨끗함"]))
+
+    def test_article_that_cannot_be_read_is_compared_as_before(self):
+        case = entry()
+        case["검토"]["근거 조문"] = "어느 법의 어느 조문"
+        case["검토"]["개정 표시"] = "<개정 2023. 12. 31.>"
+        self.assertEqual(v.decide(case)[0], "판정 대기")
+
+    def test_first_article(self):
+        self.assertEqual(v.first_article("가상법 제1조의2 제1항 (함께 본 조문: 가상법 제9조)"), ("가상법", "1", "2"))
+        self.assertEqual(v.first_article("가상법 시행령 제10조제1항"), ("가상법시행령", "10", ""))
+        self.assertNotEqual(v.first_article("가상법 제1조"), v.first_article("가상법 시행령 제1조"))
+        for text in ["", None, "확인 못 함", "제1조"]:
+            self.assertIsNone(v.first_article(text))
+
+    # 6. 막는 조문이 없다는 것이 근거인 통과
+    def test_pass_on_absence_of_a_forbidding_article_stays_pass_with_a_mark(self):
+        case = entry()
+        case["연구"]["근거의 종류"] = "막는 조문이 없음"
+        final, marks = v.decide(case)
+        self.assertEqual(final, "통과")
+        self.assert_recheck(marks, v.MARK_NOTHING_FORBIDS)
+        fail = entry("탈락", "탈락")
+        fail["연구"]["근거의 종류"] = "막는 조문이 없음"
+        self.assertFalse([mark for mark in v.decide(fail)[1] if mark.startswith(v.MARK_NOTHING_FORBIDS)])
+
+    # 지난 판정 (12월 9일의 칸이 없다)
+    def test_reports_without_the_new_fields_are_not_sent_back_to_waiting(self):
+        self.assertEqual(v.decide(old_entry()), ("통과", ["실행 기록: 깨끗함"]))
+        self.assertEqual(v.decide(old_entry("탈락", "탈락"))[0], "탈락")
+
+    def test_what_the_user_set_for_an_old_report_becomes_a_mark(self):
+        case = old_entry("탈락", "탈락")
+        case[v.USER_KEY] = {"정한 날": "2026-12-09", "대상": "전제 밖"}
+        final, marks = v.decide(case)
+        self.assertEqual(final, "탈락")
+        self.assert_recheck(marks, v.MARK_OUT_OF_PREMISE)
+        self.assertTrue(any("사용자가 정함 2026-12-09" in mark for mark in marks))
+        case = old_entry()
+        case[v.USER_KEY] = {"정한 날": "2026-12-09", "근거의 종류": "막는 조문이 없음"}
+        self.assert_recheck(v.decide(case)[1], v.MARK_NOTHING_FORBIDS)
+
+    def test_new_marks_do_not_appear_while_the_two_sides_disagree(self):
+        case = old_entry("통과", "탈락")
+        case[v.USER_KEY] = {"정한 날": "2026-12-09", "대상": "전제 밖"}
+        self.assertEqual(v.decide(case), ("판정 대기", ["실행 기록: 깨끗함", "연구와 검토의 판정이 다름"]))
+
+    def test_new_field_that_cannot_be_read_is_marked(self):
+        case = entry()
+        case["검토"]["대상"] = "잘 모르겠음"
+        final, marks = v.decide(case)
+        self.assertEqual(final, "통과")
+        self.assertTrue(any("'대상' 칸을 읽지 못함 (검토)" in mark and "다시 확인할 항목" in mark for mark in marks))
+
+
+class CountTest(unittest.TestCase):
+    def test_counts_every_final_verdict(self):
+        inputs = {"C01": entry(), "C02": entry("탈락", "탈락"), "C03": entry("통과", "탈락")}
+        counts = v.count_finals(inputs, numbers=["C01", "C02", "C03", "C04"])
+        self.assertEqual(counts, {"통과": 1, "탈락": 1, "지난 기준": 0, "판정 대기": 2, "확인 못 함": 0})
+        self.assertEqual(v.no_pass_warning(counts), "")
+
+    def test_warns_when_nothing_passed(self):
+        counts = v.count_finals({"C01": entry("탈락", "탈락")}, numbers=["C01", "C02"])
+        self.assertEqual(counts["통과"], 0)
+        self.assertIn("경고", v.no_pass_warning(counts))
+        self.assertIn("경고", v.render({}, numbers=["C01"]))
+        self.assertNotIn("경고", v.render({"C01": entry()}, numbers=["C01"]))
+
+    def test_counts_of_the_real_file_add_up(self):
+        counts = v.count_finals(v.load_inputs())
+        self.assertEqual(sum(counts.values()), len(claims.read_claims()))
+        self.assertEqual(list(counts), list(v.VERDICTS))
+
+
 class ReportShapeTest(unittest.TestCase):
     def test_reads_the_report_out_of_an_answer(self):
         import json
@@ -367,7 +553,7 @@ class ReportShapeTest(unittest.TestCase):
         broken = report()
         del broken["원문 주소"]
         self.assertTrue(v.report_problems(broken))
-        for field in ["개정 표시", "예외"]:
+        for field in ["개정 표시", "예외", *v.JUDGEMENT_FIELDS]:
             broken = report()
             del broken[field]
             self.assertTrue(v.report_problems(broken))
@@ -450,6 +636,24 @@ class VerdictFileTest(unittest.TestCase):
 
     def test_file_says_the_premise(self):
         self.assertIn(v.PREMISE, self.text)
+
+    def test_file_says_the_counts(self):
+        counts = v.count_finals(self.inputs)
+        self.assertIn(", ".join(f"{verdict} {counts[verdict]}" for verdict in v.VERDICTS), self.text)
+
+    def test_old_reviews_say_the_setting_was_not_written(self):
+        """12월 8일의 25개는 Codex의 설정을 적지 않고 돌렸다. 나중에 지어내 적지 않는다."""
+        for number, one in self.inputs.items():
+            if "검토" in one:
+                with self.subTest(claim=number):
+                    self.assertIn("생각하는 정도", one.get(v.REVIEW_SETTING_KEY, {}))
+
+    def test_what_the_user_set_is_dated(self):
+        for number, one in self.inputs.items():
+            if v.USER_KEY in one:
+                with self.subTest(claim=number):
+                    self.assertTrue(v.read_date(one[v.USER_KEY].get("정한 날")))
+                    self.assertTrue(set(one[v.USER_KEY]) - {"정한 날"} <= set(v.JUDGEMENT_FIELDS))
 
     def test_table_bars_inside_values_do_not_break_the_table(self):
         case = entry()

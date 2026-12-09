@@ -3,6 +3,9 @@
 최종 판정은 모델이 아니라 이 코드가 정한다. 같은 입력이면 같은 결과가 나온다.
 규칙은 STATUS.md 의 「5-2에서 지킬 조건」이다 (12월 8일에 사용자가 셋을 더 정했다: 인용은
 법제처 조문 페이지에서, 시행일이 달라도 통과를 막지 않고 개정 표시를 견줌, 판정의 전제).
+12월 9일에 사용자가 여섯을 더 정했다 (DECISIONS.md 의 2026-12-09 줄):
+전제 밖의 대상, 대상을 좁히지 않은 주장, '지난 기준'과 '탈락'이 갈릴 때, 법에 없는 부분,
+서로 다른 조문의 개정 표시, 막는 조문이 없다는 것이 근거인 통과.
 
 - 입력: wiki/claims/overseas-stock-capital-gains-verdict-inputs.json
   (연구·검토 에이전트가 낸 판정, 인용 확인 결과, 실행 기록 검사 결과)
@@ -52,9 +55,21 @@ REPORT_FIELDS = [
     "언제까지 맞았는지",
     "개정 표시",
     "예외",
+    "대상",
+    "판정한 경우",
+    "근거의 종류",
+    "법에 없는 부분",
 ]
 # 12월 8일에 더한 칸. 이 칸이 없는 판정은 전제를 받지 않고 낸 옛 판정이다.
 NEW_FIELDS = ["개정 표시", "예외"]
+# 12월 9일에 더한 칸. 지난 판정에 이 칸이 없다는 까닭만으로는 '판정 대기'로 돌리지 않는다.
+JUDGEMENT_FIELDS = ["대상", "판정한 경우", "근거의 종류", "법에 없는 부분"]
+IN_PREMISE, OUT_OF_PREMISE = "전제 안", "전제 밖"
+AS_CLAIMED, COMMON_CASE = "주장 그대로", "가장 흔한 경우"
+DIRECT_SENTENCE, NOTHING_FORBIDS = "직접 말하는 문장", "막는 조문이 없음"
+# 지난 판정에는 12월 9일의 칸이 없다. 사용자가 주장 번호를 짚어 정해 준 것을 입력 파일의 이 칸에 둔다.
+USER_KEY = "사용자가 정함"
+REVIEW_SETTING_KEY = "검토 설정"  # Codex를 부를 때 쓴 설정. 지난 25개는 "적지 않음"이다
 
 # 판정의 전제 (사용자가 정함, 2026-12-08). 연구·검토 에이전트 둘 다에게 같은 문장을 준다.
 PREMISE = "국내에 사는 개인이 해외 시장에 상장된 일반 주식을 2026년에 판 경우"
@@ -70,6 +85,14 @@ MARK_DATE_DIFFERS = "시행일 표시 다름: 다시 확인할 항목"
 MARK_REVISION_DIFFERS = "개정 표시가 연구와 검토에서 다름"
 MARK_REVISION_UNKNOWN = "개정 표시 확인 못 함: 다시 확인할 항목"
 MARK_OLD_SHAPE = "옛 양식의 판정 (전제와 개정 표시가 없던 때): 다시 돌려야 함"
+# 12월 9일에 사용자가 정한 여섯 가지의 표시. 모두 주간 보고서의 다시 확인할 항목이다.
+RECHECK = ": 다시 확인할 항목"
+MARK_OUT_OF_PREMISE = "전제 밖: 그 대상의 법으로 판정함. 통과해도 해외주식 규칙 문서에 올리지 않음"
+MARK_COMMON_CASE = "대상을 좁히지 않은 주장: 가장 흔한 경우로 판정함"
+MARK_MAYBE_PAST = "지난 기준일 수 있음"
+MARK_NOT_IN_LAW = "법에 없음 (규칙 문서에 올리지 않음)"
+MARK_DIFFERENT_ARTICLES = "서로 다른 조문 인용: 개정 표시를 견주지 않음"
+MARK_NOTHING_FORBIDS = "없다는 것이 근거: 직접 말하는 문장이 아니라 막는 조문이 없다는 것이 근거임"
 
 VERDICT_FILE = claims.CLAIMS_DIR / "overseas-stock-capital-gains-verdicts.md"
 INPUT_FILE = claims.CLAIMS_DIR / "overseas-stock-capital-gains-verdict-inputs.json"
@@ -115,6 +138,17 @@ def read_revision(text):
     if days:
         return tuple(sorted(days))
     return (NO_AMENDMENT,) if text == NO_AMENDMENT else None
+
+
+def first_article(text):
+    """근거 조문 칸의 맨 앞에 적힌 조문을 (법 이름, 조, 조의 가지 번호)로 읽는다. 못 읽으면 None.
+
+    항·호·목은 보지 않는다. 띄어쓰기는 견주지 않는다.
+    """
+    text = text if isinstance(text, str) else ""
+    found = re.search(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?", text)
+    law = re.sub(r"\s+", "", text[: found.start()]) if found else ""
+    return (law, found.group(1), found.group(2) or "") if law else None
 
 
 def period_end_day():
@@ -195,6 +229,50 @@ def _old_shape(report):
     return bool(report) and "읽지 못한 까닭" not in report and any(field not in report for field in NEW_FIELDS)
 
 
+def _who(sides, entry):
+    names = [f"사용자가 정함 {(entry.get(USER_KEY) or {}).get('정한 날', '')}".strip() if side == "사용자" else side for side in sides]
+    return " (" + ", ".join(names) + ")"
+
+
+def judgement_marks(entry, final):
+    """12월 9일에 더한 칸(대상, 판정한 경우, 근거의 종류, 법에 없는 부분)에서 나오는 표시.
+
+    연구와 검토가 적은 것을 보고, 지난 판정처럼 칸이 없으면 사용자가 정해 준 것을 본다.
+    한쪽이라도 적었으면 표시를 붙인다. 칸이 아예 없으면 아무 표시도 붙이지 않는다.
+    """
+    said = {field: [] for field in JUDGEMENT_FIELDS}
+    for side, key in [("연구", "연구"), ("검토", "검토"), ("사용자", USER_KEY)]:
+        source = entry.get(key) or {}
+        for field in JUDGEMENT_FIELDS:
+            if isinstance(source.get(field), str):
+                said[field].append((side, source[field].strip()))
+    marks = []
+
+    def one_of(field, quiet, loud, mark, starts=False):
+        hit = [side for side, text in said[field] if (text.startswith(loud) if starts else text == loud)]
+        if hit and mark:
+            marks.append(mark + _who(hit, entry) + RECHECK)
+        for side, text in said[field]:
+            if text != quiet and side not in hit:
+                marks.append(f"'{field}' 칸을 읽지 못함 ({side})" + RECHECK)
+
+    one_of("대상", IN_PREMISE, OUT_OF_PREMISE, MARK_OUT_OF_PREMISE)
+    one_of("판정한 경우", AS_CLAIMED, COMMON_CASE, MARK_COMMON_CASE, starts=True)
+    # "없다는 것이 근거"는 통과에만 붙인다 (사용자가 정함: 통과로 두고 표시를 붙인다).
+    one_of("근거의 종류", DIRECT_SENTENCE, NOTHING_FORBIDS, MARK_NOTHING_FORBIDS if final == PASS else "")
+    for side, text in said["법에 없는 부분"]:
+        if text == "":
+            marks.append(f"'법에 없는 부분' 칸을 읽지 못함 ({side})" + RECHECK)
+        elif text != NO_AMENDMENT:
+            marks.append(f"{MARK_NOT_IN_LAW}: {text} ({side})" + RECHECK)
+    return marks
+
+
+def goes_to_rule_document(final, marks):
+    """해외주식 규칙 문서에 올릴 수 있는 주장인지. 통과했어도 전제 밖의 주장은 올리지 않는다."""
+    return final == PASS and not any(mark.startswith(MARK_OUT_OF_PREMISE) for mark in marks)
+
+
 def decide(entry, period_end=None):
     """주장 하나의 입력으로 (최종 판정, 표시 목록)을 정한다.
 
@@ -216,16 +294,22 @@ def decide(entry, period_end=None):
     marks += review_marks
     if log != LOG_CLEAN:
         return WAITING, marks + ["실행 기록 검사 없음"]
+    sides = [("연구", research), ("검토", review)]
+    if {research_verdict, review_verdict} == {PAST, FAIL}:
+        # '지난 기준'과 '탈락'으로 갈리면 최종은 '탈락'이고, 지난 기준일 수 있다는 것과 그 날짜를 표시한다.
+        side, report = sides[0] if research_verdict == PAST else sides[1]
+        until = (report.get("언제까지 맞았는지") or "").strip()
+        marks.append(f"{MARK_MAYBE_PAST}: {until or '언제까지인지 적지 않음'}{'까지' if until else ''} ({side})" + RECHECK)
+        return FAIL, marks + judgement_marks(entry, FAIL)
     if research_verdict != review_verdict:
         return WAITING, marks + ["연구와 검토의 판정이 다름"]
 
-    sides = [("연구", research), ("검토", review)]
     if research_verdict == PAST:
         for side, report in sides:
             until = (report.get("언제까지 맞았는지") or "").strip()
             marks.append(f"지난 기준: {until}까지 ({side})" if until else f"지난 기준: 언제까지인지 적지 않음 ({side})")
     if research_verdict != PASS:
-        return research_verdict, marks
+        return research_verdict, marks + judgement_marks(entry, research_verdict)
 
     # 통과: (ㄱ) 2026년 거래에 적용되는 법과 (ㄴ) 그 시행일이 양쪽에서 확인돼야 한다.
     missing = []
@@ -248,9 +332,13 @@ def decide(entry, period_end=None):
         return UNKNOWN, marks + late
 
     # 조문 끝의 개정 표시: 양쪽이 다르면 판정 대기, 한쪽이라도 못 적었으면 표시를 붙인다.
+    # 같은 조문을 인용했을 때만 견준다. 맨 앞에 적은 조문이 서로 다르면 판정 대기로 보내지 않고 표시만 붙인다.
     revisions = [read_revision(report.get("개정 표시")) for _, report in sides]
     if None not in revisions and revisions[0] != revisions[1]:
-        return WAITING, marks + [MARK_REVISION_DIFFERS]
+        articles = [first_article(report.get("근거 조문")) for _, report in sides]
+        if None in articles or articles[0] == articles[1]:
+            return WAITING, marks + [MARK_REVISION_DIFFERS]
+        marks.append(MARK_DIFFERENT_ARTICLES + RECHECK)
     if read_date(research["조문의 시행일"]) != read_date(review["조문의 시행일"]):
         marks.append(MARK_DATE_DIFFERS)
     if None in revisions:
@@ -264,7 +352,7 @@ def decide(entry, period_end=None):
         marks.append(MARK_AMENDMENT_DIFFERS)
     elif amendments[0] != NO_AMENDMENT:
         marks.append("시행 예정 개정 있음: " + amendments[0])
-    return PASS, marks
+    return PASS, marks + judgement_marks(entry, PASS)
 
 
 def _exceptions(research, review):
@@ -308,11 +396,17 @@ HEAD = """# 판정 — 해외주식 양도소득세
 이 파일은 `scripts/verdicts.py`가 쓴다. 손으로 고치지 않는다.
 
 - 판정은 다섯 가지다: 통과, 탈락, 지난 기준, 판정 대기, 확인 못 함.
-- 판정의 전제: """ + PREMISE + """. 이 전제에서 맞으면 통과이고, 예외가 있으면 판정은 그대로 두고 예외 칸에 적는다. 주장이 전제 밖의 일까지 맞다고 분명히 말하면 탈락이다.
+- 판정의 전제: """ + PREMISE + """. 이 전제에서 맞으면 통과이고, 예외가 있으면 판정은 그대로 두고 예외 칸에 적는다. 전제 안의 주장이 범위를 넘겨 전제 밖의 일까지 맞다고 분명히 말하면 탈락이다.
+- 주장이 말하는 대상이 전제 밖이면(국내 주식, 국내 상장 ETF 등) 그 대상의 법으로 판정하고 "전제 밖" 표시를 붙인다. 전제 밖 주장은 통과해도 해외주식 규칙 문서에 올리지 않는다.
+- 주장이 대상을 좁혀 말하지 않았으면 그 주장이 가리키는 가장 흔한 경우에 맞는지로 판정하고, 맞지 않는 경우는 예외 칸에 적는다.
+- 연구와 검토가 '지난 기준'과 '탈락'으로 갈리면 최종 판정은 '탈락'이고 "지난 기준일 수 있음"과 그 날짜를 표시한다.
+- 주장의 일부가 법에 없는 숫자나 사실이면 법으로 확인되는 부분만으로 판정하고 나머지는 "법에 없음"으로 적는다. 법에 없는 부분은 규칙 문서에 올리지 않는다.
+- 근거가 "막는 조문이 없다"인 통과에는 "없다는 것이 근거" 표시를 붙인다.
+- 위 다섯 줄의 표시와 "서로 다른 조문 인용" 표시는 사용자가 정했고 (2026-12-09), 모두 주간 보고서의 다시 확인할 항목이다. 표시 끝에 "사용자가 정함"이라고 적힌 것은 지난 판정에 그 칸이 없어 사용자가 주장 번호를 짚어 정해 준 것이다.
 - 최종 판정은 스크립트가 정한다. 연구와 검토의 판정이 같고, 적용되는 법과 그 시행일이 확인돼야 통과다.
 - 연구 판정과 검토 판정은 인용 확인을 거친 뒤의 판정이다. 인용한 문장이 원문 주소의 페이지에 없으면 '확인 못 함'이다. 인용은 법제처(law.go.kr)의 조문 페이지에서만 받는다. PDF와 국세청 자료는 인용 근거로 받지 않는다.
 - 조문의 시행일은 양쪽 모두 규칙 문서의 적용 기간이 끝나는 날보다 앞이어야 한다. 서로 달라도 통과는 막지 않고 "시행일 표시 다름" 표시를 붙인다. 법제처는 법 전체의 판마다 시행일을 따로 보여 줘서 같은 조문도 연 페이지에 따라 날짜가 다르기 때문이다.
-- 조문 끝의 개정 표시가 연구와 검토에서 다르면 '판정 대기'다. 한쪽이라도 적지 못했으면 통과시키되 표시를 붙인다.
+- 조문 끝의 개정 표시가 연구와 검토에서 다르면 '판정 대기'다. 한쪽이라도 적지 못했으면 통과시키되 표시를 붙인다. 개정 표시는 양쪽이 같은 조문을 인용했을 때만 견준다. 근거 조문 칸의 맨 앞에 적은 조문이 서로 다르면 판정 대기로 보내지 않고 "서로 다른 조문 인용" 표시만 붙인다.
 - 조문, 주소, 문장, 시행일, 개정 표시는 연구 에이전트가 낸 것이다. 검토 에이전트가 낸 것은 입력 파일에 있다. 예외 칸에는 양쪽이 적은 것을 함께 적는다.
 - "옛 양식의 판정"이라는 표시가 붙은 줄은 전제와 개정 표시를 묻기 전에 받은 판정이다. 다시 돌리기 전에는 '판정 대기'다.
 - 최종 판정이 '통과'가 아닌 주장으로는 규칙을 만들지 않는다.
@@ -328,7 +422,28 @@ def render(inputs, numbers=None):
     for number in numbers:
         row = make_row(number, inputs.get(number, {}))
         lines.append("| " + " | ".join(_cell(row[column]) for column in COLUMNS) + " |")
-    return HEAD + "\n".join(lines) + "\n"
+    counts = count_finals(inputs, numbers)
+    tail = ["", "## 최종 판정별 개수", "", ", ".join(f"{verdict} {counts[verdict]}" for verdict in VERDICTS)]
+    if no_pass_warning(counts):
+        tail += ["", no_pass_warning(counts)]
+    return HEAD + "\n".join(lines + tail) + "\n"
+
+
+def count_finals(inputs, numbers=None):
+    """최종 판정별 개수. 다섯 판정이 모두 들어 있고, 없는 판정은 0이다."""
+    if numbers is None:
+        numbers = [row["번호"] for row in claims.read_claims()]
+    counts = {verdict: 0 for verdict in VERDICTS}
+    for number in numbers:
+        counts[decide(inputs.get(number, {}))[0]] += 1
+    return counts
+
+
+def no_pass_warning(counts):
+    """통과가 0개면 경고 글을, 아니면 빈 글을 돌려준다."""
+    if counts.get(PASS, 0) == 0:
+        return "경고: 통과한 주장이 0개다. 규칙이 너무 좁거나 입력이 비었는지 확인한다."
+    return ""
 
 
 def load_inputs(path=None):
@@ -343,7 +458,7 @@ def save_inputs(inputs, path=None):
 
 def record(number, key, value, path=None):
     """주장 하나의 입력 한 칸을 적고 저장한다. 판정 파일은 따로 다시 쓴다."""
-    if key not in ("연구", "연구 인용", "검토", "검토 인용", "실행 기록"):
+    if key not in ("연구", "연구 인용", "검토", "검토 인용", "실행 기록", USER_KEY, REVIEW_SETTING_KEY):
         raise ValueError("모르는 칸이다: " + key)
     inputs = load_inputs(path)
     inputs.setdefault(number, {})[key] = value
@@ -356,5 +471,11 @@ def write_verdict_file(inputs_path=None, verdict_path=None, numbers=None):
 
 
 if __name__ == "__main__":
+    import sys
+
     write_verdict_file()
     print(f"판정 파일을 다시 썼다: {VERDICT_FILE.name}")
+    totals = count_finals(load_inputs())
+    print("최종 판정별 개수: " + ", ".join(f"{verdict} {totals[verdict]}" for verdict in VERDICTS))
+    if no_pass_warning(totals):
+        print(no_pass_warning(totals), file=sys.stderr)

@@ -29,6 +29,10 @@ REPORT = {
     "언제까지 맞았는지": "",
     "개정 표시": "<개정 2025. 12. 23.>",
     "예외": "없음",
+    "대상": "전제 안",
+    "판정한 경우": "주장 그대로",
+    "근거의 종류": "직접 말하는 문장",
+    "법에 없는 부분": "없음",
 }
 ANSWER = "풀이: 지어낸 조문을 봤다.\n\n```json\n" + json.dumps(REPORT, ensure_ascii=False, indent=2) + "\n```\n"
 TODAY = "2026-12-08"
@@ -78,10 +82,12 @@ class RecordResearchTest(unittest.TestCase):
         self.assertEqual(result["연구 판정"], "확인 못 함")
 
     def test_a_new_research_drops_the_review_of_the_old_one(self):
-        old = {"연구": REPORT, "연구 인용": CITED, "검토": REPORT, "검토 인용": CITED, "실행 기록": "깨끗함"}
+        old = {"연구": REPORT, "연구 인용": CITED, "검토": REPORT, "검토 인용": CITED, "실행 기록": "깨끗함",
+               verdicts.REVIEW_SETTING_KEY: {"생각하는 정도": "적지 않음"},
+               verdicts.USER_KEY: {"정한 날": "2026-12-09", "대상": "전제 밖"}}  # fmt: skip
         verdicts.save_inputs({"C99": old, "C98": old}, self.paths["inputs_path"])
         result = self.record(ANSWER)
-        for key in ["검토", "검토 인용", "실행 기록"]:
+        for key in ["검토", "검토 인용", "실행 기록", verdicts.REVIEW_SETTING_KEY, verdicts.USER_KEY]:
             self.assertNotIn(key, self.entry())
         self.assertEqual(result["최종 판정"], "판정 대기")
         self.assertEqual(verdicts.load_inputs(self.paths["inputs_path"])["C98"], old, "다른 주장은 건드리지 않는다")

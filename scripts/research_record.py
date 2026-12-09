@@ -16,7 +16,8 @@
 하는 일:
 - 답 끝의 JSON을 verdicts.parse_report 로 읽어 입력 파일의 "연구"에 적는다.
 - citations.check_report 로 주소를 직접 열어 인용한 문장이 있는지 보고 "연구 인용"에 적는다.
-- 그 주장의 지난 "검토", "검토 인용", "실행 기록"은 지운다. 지난 연구 판정을 보고 한 검토이기 때문이다.
+- 그 주장의 지난 "검토", "검토 인용", "실행 기록", "검토 설정"은 지운다. 지난 연구 판정을 보고 한 검토이기 때문이다.
+  지난 판정에 붙여 둔 "사용자가 정함"도 지운다. 새 판정은 그 칸을 스스로 적어 온다.
 - 답을 읽을 수 없으면(JSON이 없거나 모양이 틀리거나 다른 번호) 판정을 비워 두고 까닭을 적는다.
   그 주장의 연구 판정은 '확인 못 함'이 된다.
 - 답 원문은 private/research-logs/ 에 둔다. 커밋하지 않는다.
@@ -47,7 +48,7 @@ def record_research(number, answer, today, stamp=None, fetch=citations.fetch,
 
     inputs = verdicts.load_inputs(inputs_path)
     entry = inputs.setdefault(number, {})
-    for key in ("연구", "연구 인용", "검토", "검토 인용", "실행 기록"):
+    for key in ("연구", "연구 인용", "검토", "검토 인용", "실행 기록", verdicts.REVIEW_SETTING_KEY, verdicts.USER_KEY):
         entry.pop(key, None)
     try:
         report = verdicts.parse_report(answer)
