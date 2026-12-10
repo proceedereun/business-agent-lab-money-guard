@@ -20,7 +20,7 @@ Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트�
 
 - 총괄 판단 임시 실행: `python3 scripts/orchestrator_stub.py`
 - 테스트 전체: `python3 -m unittest discover -s tests`
-- 총괄의 판단 스크립트: `python3 scripts/orchestrator.py '<관찰을 적은 JSON>'` (관찰의 여섯 칸은 `.claude/agents/orchestrator.md`에 있다)
+- 총괄의 판단 스크립트: `python3 scripts/orchestrator.py '<관찰을 적은 JSON>'` (관찰의 일곱 칸은 `.claude/agents/orchestrator.md`에 있다)
 - 사례의 세액과 근거 보기: `python3 scripts/overseas_stock_tax.py A F` (사례를 적지 않으면 여섯 사례 모두)
 
 지금 테스트는 301개 중 300개 통과, 1개 건너뜀이다 (12월 10일). 건너뛴 것은 취득세다. 틀린 주장 3개가 통과하지 않는지 보는 검사와 통과가 1개 이상인지 보는 검사는 붙였고 둘 다 통과한다 (`tests/test_claims.py`).

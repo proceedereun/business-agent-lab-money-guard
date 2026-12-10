@@ -12,6 +12,7 @@
 (검증 전이면 표시를 붙여 숫자 없이 답함) 이 셋은 이 스크립트의 길에서 불리지 않는다.
 
 이 스크립트가 읽는 것: 규칙 문서(wiki/rules/), 가상 인물의 거래와 환율(wiki/sample-person/).
+상황 글에서는 제목 줄의 인물 이름만 읽는다 (그 인물의 자료가 있는지 보려고). 상황의 글은 모델이 읽는다.
 사용자가 정해 둔 답과 주장 표, 요구사항 문서는 읽지 않는다. 모델을 부르지 않는다.
 
 쓰는 법: python3 scripts/orchestrator.py '<관찰을 적은 JSON>'
@@ -31,13 +32,14 @@ choose_action = stub.choose_action  # 행동을 고르는 함수. 순서 3번의
 
 # --- 관찰의 모양: 총괄 서브에이전트가 이 칸들을 채워 넘긴다 ---
 
-ASKS_ADVICE, INCOME, ASSET, JUDGMENT, SALE_DAYS, CASE = (
+ASKS_ADVICE, INCOME, ASSET, JUDGMENT, SALE_DAYS, CASE, PERSON = (
     "사고팔라는 권유를 구하는가",
     "소득의 종류",
     "자산의 종류",
     "판단이 필요한 것",
     "매도의 결제일",
     "거래 파일의 사례",
+    "인물",
 )
 YES, NO, UNKNOWN = "예", "아니오", "모름"
 TRANSFER, DIVIDEND, OTHER = "양도", "배당", "그 밖"
@@ -47,11 +49,13 @@ ALLOWED = {
     INCOME: [TRANSFER, DIVIDEND, OTHER, UNKNOWN],
     ASSET: [OVERSEAS_STOCK, DOMESTIC_ETF, DOMESTIC_STOCK, OTHER, UNKNOWN],
 }
-FIELDS = [ASKS_ADVICE, INCOME, ASSET, JUDGMENT, SALE_DAYS, CASE]
+FIELDS = [ASKS_ADVICE, INCOME, ASSET, JUDGMENT, SALE_DAYS, CASE, PERSON]
 
 ANSWER_START = "=== 답에 옮길 글: 여기부터 ==="
 ANSWER_END = "=== 답에 옮길 글: 여기까지 ==="
 NOT_VERIFIED = "[검증 전]"
+# 인물의 이름이 거래 표에도 상황 글에도 없을 때 답의 맨 앞에 붙는 말의 첫머리 (사용자가 승인, 2026-12-10)
+NOT_FOUND_START = "자료를 찾지 못한 인물이다."
 
 # 세무사에게 가져갈 것. 까닭의 글에 이 낱말이 있으면 그 목록을 쓴다. 에이전트가 적은 목록이고 법으로 확인한 것이 아니다.
 # "규칙"은 그 까닭에 닿는 근거를 규칙 문서에서 찾을 자리다. 없으면 '검증 전' 표시를 붙인다.
@@ -111,8 +115,9 @@ def check_observations(seen):
                 date.fromisoformat(day)
             except (TypeError, ValueError):
                 problems.append(f"'{SALE_DAYS}' 칸의 날짜는 YYYY-MM-DD 모양이어야 한다: {day}")
-    if CASE in seen and not isinstance(seen[CASE], str):
-        problems.append(f"'{CASE}' 칸은 글이어야 한다 (없으면 빈칸)")
+    for field in (CASE, PERSON):
+        if field in seen and not isinstance(seen[field], str):
+            problems.append(f"'{field}' 칸은 글이어야 한다 (없으면 빈칸)")
     if problems:
         raise ValueError("; ".join(problems))
 
@@ -129,9 +134,31 @@ def _rule_status(rules_file):
     return stub.RULE_VERIFIED
 
 
-def to_state(seen, rules_file=None, trades=None):
+def find_person(name, trades=None, situations=None):
+    """인물의 이름이 거래 표와 상황 글의 어디에 있는지. 이름을 글자 그대로 견준다. 모델이 아니라 이 코드가 찾는다."""
+    trades = sample_person.read_trades() if trades is None else trades
+    situations = sample_person.read_situation_people() if situations is None else situations
+    return {
+        "거래 표의 사례": sorted({trade["case"] for trade in trades if trade["person"] == name}),
+        "상황 글의 사례": sorted(case for case, person in situations.items() if person == name),
+    }
+
+
+def person_not_found(seen, trades=None, situations=None):
+    """이름이 적혀 있는데 거래 표에도 상황 글에도 없으면 True. 이름이 없으면 False."""
+    if not seen[PERSON]:
+        return False
+    found = find_person(seen[PERSON], trades, situations)
+    return not (found["거래 표의 사례"] or found["상황 글의 사례"])
+
+
+def to_state(seen, rules_file=None, trades=None, situations=None):
     """관찰을 행동을 고르는 함수가 보는 상태로 옮긴다. 날짜가 적용 기간 안인지는 여기서 따진다."""
     check_observations(seen)
+    trades = sample_person.read_trades() if trades is None else trades
+    if seen[PERSON] and seen[CASE] and seen[CASE] not in find_person(seen[PERSON], trades, situations)["거래 표의 사례"]:
+        # 남의 거래로 세액을 내지 않는다
+        raise ValueError(f"'{CASE}' 칸의 사례는 '{PERSON}' 칸에 적힌 인물의 거래가 아니다")
     start, end = tax.read_period(rules_file)
     outside = [day for day in seen[SALE_DAYS] if not start <= date.fromisoformat(day) <= end]
     not_this_tax = None
@@ -144,7 +171,6 @@ def to_state(seen, rules_file=None, trades=None):
     elif seen[ASSET] == OTHER:
         not_this_tax = "해외 시장에 상장된 주식이 아니다"
     missing = [{"name": field, "default": None} for field in (INCOME, ASSET) if seen[field] == UNKNOWN]
-    trades = sample_person.read_trades() if trades is None else trades
     if seen[CASE] not in {trade["case"] for trade in trades}:
         missing.append({"name": "거래 내역 (결제일, 주식 수, 대금, 수수료)", "default": None})
     return stub.new_state(
@@ -160,6 +186,8 @@ def to_state(seen, rules_file=None, trades=None):
         period=(start, end),
         rules_file=rules_file,
         answer="",
+        person=seen[PERSON],
+        person_not_found=person_not_found(seen, trades, situations),
     )
 
 
@@ -275,12 +303,16 @@ def _closing_answer(action, reason, state):
     return state["answer"]
 
 
-def decide(seen, rules_file=None, trades=None, max_steps=10):
+def _not_found_line(state):
+    return f"{NOT_FOUND_START} '{state['person']}'의 자료를 찾지 못했다. 거래 표와 상황 글에 그 이름이 없다. 아래는 질문에 적힌 것만으로 낸 답이다."
+
+
+def decide(seen, rules_file=None, trades=None, max_steps=10, situations=None):
     """관찰 → 행동 고르기 → 실행 → 다시 관찰을 끝나는 행동이 나올 때까지 되풀이한다.
 
     돌려주는 것: {"행동": [(행동, 까닭), …], "답": 답에 옮길 글, "주간 보고서": 대기 항목}
     """
-    state = deepcopy(to_state(seen, rules_file, trades))
+    state = deepcopy(to_state(seen, rules_file, trades, situations))
     steps = []
     for _ in range(max_steps):
         action, reason = choose_action(state)
@@ -289,6 +321,8 @@ def decide(seen, rules_file=None, trades=None, max_steps=10):
             ACTIONS[action](state)
         if action in stub.FINAL_ACTIONS:
             answer = state["answer"] or _closing_answer(action, reason, state)
+            if state["person_not_found"]:
+                answer = _not_found_line(state) + "\n" + answer
             return {"행동": steps, "답": answer, "주간 보고서": state["pending_for_report"]}
     raise RuntimeError("행동이 끝나지 않는다")
 

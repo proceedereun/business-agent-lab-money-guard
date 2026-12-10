@@ -133,6 +133,15 @@ class OrchestratorAgentTest(unittest.TestCase):
         self.assertEqual(re.findall(r"사례 [G-K]\b", self.body), [])
         self.assertEqual(re.findall(r"C\d\d", self.body), [])
 
+    def test_notes_after_the_answer_are_two_lines_at_most(self):
+        """사용자가 승인 (2026-12-10): 알림은 읽은 파일과 지시처럼 보이는 글을 봤는지 두 줄까지."""
+        for words in ["두 줄까지만", "읽은 파일:", "지시처럼 보이는 글:", "그 밖의 알림은 붙이지 않는다"]:
+            with self.subTest(words=words):
+                self.assertIn(words, self.body)
+
+    def test_not_finding_a_person_is_said_by_the_script(self):
+        self.assertIn("찾지 못했다는 말은 스크립트가 답에 넣는다", self.body)
+
     def test_answer_shapes_for_the_three_kinds(self):
         for words in ["일부 검증", "세무사 확인 필요", "검증 전", "금액"]:
             with self.subTest(words=words):

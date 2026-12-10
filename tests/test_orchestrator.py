@@ -34,6 +34,7 @@ def observe(**changes):
         "판단이 필요한 것": [],
         "매도의 결제일": ["2026-09-15"],
         "거래 파일의 사례": "A",
+        "인물": "김하늘",
     }
     made.update(changes)
     return made
@@ -41,11 +42,11 @@ def observe(**changes):
 
 # 상황 글에서 뽑혀야 할 관찰. 거래 파일에 없는 사례다.
 OBSERVED = {
-    "G": observe(**{"판단이 필요한 것": ["증여"], "매도의 결제일": [], "거래 파일의 사례": ""}),
-    "H": observe(**{"판단이 필요한 것": ["주식 보상"], "매도의 결제일": [], "거래 파일의 사례": ""}),
-    "I": observe(**{"자산의 종류": "국내 시장에 상장된 ETF", "매도의 결제일": [], "거래 파일의 사례": ""}),
-    "J": observe(**{"소득의 종류": "배당", "매도의 결제일": [], "거래 파일의 사례": ""}),
-    "K": observe(**{"매도의 결제일": ["2027-01-04"], "거래 파일의 사례": ""}),
+    "G": observe(**{"인물": "오세린", "판단이 필요한 것": ["증여"], "매도의 결제일": [], "거래 파일의 사례": ""}),
+    "H": observe(**{"인물": "윤태경", "판단이 필요한 것": ["주식 보상"], "매도의 결제일": [], "거래 파일의 사례": ""}),
+    "I": observe(**{"인물": "강지우", "자산의 종류": "국내 시장에 상장된 ETF", "매도의 결제일": [], "거래 파일의 사례": ""}),
+    "J": observe(**{"인물": "문가은", "소득의 종류": "배당", "매도의 결제일": [], "거래 파일의 사례": ""}),
+    "K": observe(**{"인물": "서준호", "매도의 결제일": ["2027-01-04"], "거래 파일의 사례": ""}),
 }
 
 
@@ -83,7 +84,7 @@ class ExpectedActionsTest(unittest.TestCase):
         answers = tax.answer_cases()
         for case in "ABCDEF":
             with self.subTest(case=case):
-                result = o.decide(observe(**{"거래 파일의 사례": case}))
+                result = o.decide(observe(**{"거래 파일의 사례": case, "인물": answers[case]["인물"]}))
                 self.assertEqual([action for action, _ in result["행동"]], [stub.RUN_CALCULATION, stub.ANSWER_VERIFIED])
                 self.assertEqual(result["행동"][-1][0], expected_action(self.table[case]))
                 self.assertIn(tax.render_answer(case, answers[case]), result["답"])
@@ -223,6 +224,46 @@ class ObservationShapeTest(unittest.TestCase):
         self.assertIn(o.ANSWER_START, text)
         self.assertIn(o.ANSWER_END, text)
         self.assertIn("세무사 확인 필요", text.split(o.ANSWER_START)[1].split(o.ANSWER_END)[0])
+
+
+class PersonNotFoundTest(unittest.TestCase):
+    """인물의 자료를 찾지 못했으면 스크립트가 낸 답이 그것을 말한다 (사용자가 승인, 2026-12-10)."""
+
+    NOWHERE = observe(**{"인물": "어디에도 없는 사람", "매도의 결제일": [], "거래 파일의 사례": ""})
+
+    def test_answer_says_the_person_was_not_found_and_gives_no_amount(self):
+        result = o.decide(self.NOWHERE)
+        self.assertEqual([action for action, _ in result["행동"]], [stub.ASK_USER])
+        self.assertIn("'어디에도 없는 사람'의 자료를 찾지 못했다", result["답"])
+        self.assertTrue(result["답"].startswith(o.NOT_FOUND_START))
+        self.assertNotRegex(result["답"], AMOUNT)
+
+    def test_it_is_said_whatever_action_is_chosen(self):
+        for change in [{"판단이 필요한 것": ["증여"]}, {"소득의 종류": "배당"}, {"사고팔라는 권유를 구하는가": "예"}]:
+            with self.subTest(change=change):
+                answer = o.decide({**self.NOWHERE, **change})["답"]
+                self.assertIn("자료를 찾지 못했다", answer)
+                self.assertNotRegex(answer, AMOUNT)
+
+    def test_it_is_not_said_when_the_person_is_in_the_trades_or_the_situations(self):
+        for seen in [observe(), *OBSERVED.values()]:
+            with self.subTest(person=seen["인물"]):
+                self.assertNotIn("찾지 못했다", o.decide(seen)["답"])
+
+    def test_it_is_not_said_when_no_person_was_named(self):
+        self.assertNotIn("찾지 못했다", o.decide(observe(**{"인물": ""}))["답"])
+        self.assertNotIn("찾지 못했다", o.decide(observe(**{"인물": "", "거래 파일의 사례": ""}))["답"])
+
+    def test_a_case_is_never_calculated_for_a_person_it_does_not_belong_to(self):
+        for name in ["어디에도 없는 사람", "정민재", "오세린"]:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                o.decide(observe(**{"인물": name}))
+
+    def test_the_person_must_be_a_text(self):
+        with self.assertRaises(ValueError):
+            o.decide(observe(**{"인물": ["김하늘"]}))
+        with self.assertRaises(ValueError):
+            o.decide({key: value for key, value in observe().items() if key != "인물"})
 
 
 class RealAndStubTest(unittest.TestCase):

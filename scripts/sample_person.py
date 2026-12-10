@@ -9,6 +9,7 @@ from pathlib import Path
 SAMPLE_DIR = Path(__file__).resolve().parent.parent / "wiki" / "sample-person"
 TRADES_FILE = "overseas-stock-trades.md"
 RATES_FILE = "exchange-rates.md"
+SITUATIONS_FILE = "overseas-stock-situations.md"
 
 BUY, SELL = "매수", "매도"
 
@@ -54,6 +55,16 @@ def read_trades(path=None):
             }
         )
     return trades
+
+
+def read_situation_people(path=None):
+    """상황 글의 제목 줄('## 사례 G — 이름')에서 {사례 글자: 인물} 을 돌려준다. 상황의 글은 읽어 옮기지 않는다."""
+    people = {}
+    for line in Path(path or SAMPLE_DIR / SITUATIONS_FILE).read_text(encoding="utf-8").splitlines():
+        if line.startswith("## 사례 ") and " — " in line:
+            case, person = line[len("## 사례 "):].split(" — ", 1)
+            people[case.strip()] = person.strip()
+    return people
 
 
 def read_rates(path=None):
