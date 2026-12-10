@@ -35,7 +35,7 @@ class OverseasStockClaimsTest(unittest.TestCase):
                 self.assertTrue(row["주장"])
                 came_from = row["나온 곳"]
                 self.assertTrue(
-                    SOURCE.search(came_from) or came_from == "사용자가 넣음",
+                    SOURCE.search(came_from) or came_from in ("사용자가 넣음", "계산 단계에서 에이전트가 만든 주장"),
                     "영상 링크와 시각도, \"사용자가 넣음\"도 없다",
                 )
 

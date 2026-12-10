@@ -18,11 +18,12 @@
 import sys
 
 import claims
-import overseas_stock_tax
+import taxes
 import verdicts
 
-RULES_FILE = overseas_stock_tax.RULES_FILE
-CLAIMS_FILE = claims.CLAIMS_DIR / claims.OVERSEAS_FILE
+# 세금을 주지 않으면 해외주식 양도소득세의 파일이다. 세금마다 파일의 자리만 다르다 (taxes.py).
+RULES_FILE = taxes.OVERSEAS.rules_file
+CLAIMS_FILE = taxes.OVERSEAS.claims_file
 # 이 표시가 하나라도 있으면 통과했어도 올리지 않는다 (사용자가 정함, 2026-12-10).
 KEEP_OUT = ["전제 밖", "없다는 것이 근거", "서로 다른 조문 인용", "법에 없음"]
 LOG_MARK = "실행 기록: " + verdicts.LOG_CLEAN  # 남아 있는 표시에는 적지 않는다. 통과한 줄에는 늘 있다
@@ -89,12 +90,22 @@ def write_claim_states(verdict_rows, path=None):
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
-if __name__ == "__main__":
-    rows = claims.read_claims(verdicts.VERDICT_FILE.name)
+def rewrite(tax=taxes.OVERSEAS, only_select=False):
+    """그 세금의 판정 파일에서 문턱을 넘는 주장을 골라 규칙 문서와 주장 표를 다시 쓴다. 고른 번호를 돌려준다."""
+    rows = claims.read_claims(tax.verdict_file.name)
     chosen = [row["번호"] for row in select(rows)]
-    print(f"문턱을 넘는 주장 {len(chosen)}개: " + ", ".join(chosen))
-    if sys.argv[1:] == ["고르기"]:
-        sys.exit(0)
-    write_rule_document(rows, claims.claim_texts())
-    write_claim_states(rows)
-    print(f"다시 썼다: {RULES_FILE.name} 의 「검증을 통과한 규칙」, {CLAIMS_FILE.name} 의 검증 상태 칸")
+    if not only_select:
+        write_rule_document(rows, claims.claim_texts(tax.claims_file.name), tax.rules_file)
+        write_claim_states(rows, tax.claims_file)
+    return chosen
+
+
+if __name__ == "__main__":
+    only = sys.argv[1:] == ["고르기"]
+    for one_tax in taxes.TAXES:
+        if not (one_tax.claims_file.exists() and one_tax.verdict_file.exists() and one_tax.rules_file.exists()):
+            continue
+        numbers = rewrite(one_tax, only_select=only)
+        print(f"{one_tax.name}: 문턱을 넘는 주장 {len(numbers)}개: " + ", ".join(numbers))
+        if not only:
+            print(f"다시 썼다: {one_tax.rules_file.name} 의 「검증을 통과한 규칙」, {one_tax.claims_file.name} 의 검증 상태 칸")
