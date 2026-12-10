@@ -2,7 +2,7 @@
 
 값이 채워진 사례는 값의 모양을 검사한다. 비어 있는 사례는 '건너뜀'으로 나온다.
 양도소득세는 계산 스크립트(scripts/overseas_stock_tax.py)의 결과와 맞춰 본다.
-취득세는 표의 모양만 본다. 계산 스크립트가 아직 없어 견주는 테스트는 '건너뜀'으로 나온다.
+취득세도 계산 스크립트(scripts/home_acquisition_tax.py)의 결과와 맞춰 본다. 스크립트가 금액을 내지 않으면 '건너뜀'으로 나온다.
 """
 
 import sys
@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import expected_values as ev  # noqa: E402
+import home_acquisition_tax  # noqa: E402
 import overseas_stock_tax  # noqa: E402
 
 
@@ -142,12 +143,27 @@ class HomeAcquisitionExpectedValuesTest(unittest.TestCase):
                 self.assertIn(piece, text)
 
     def test_script_results_match_expected_values(self):
-        """계산 스크립트가 생기면 세 사례의 네 금액과 비과세 여부를 이 표와 견준다. 아직 스크립트가 없다."""
+        """세 사례의 세율, 네 금액, 비과세 여부가 스크립트 결과와 같은지 본다.
+
+        스크립트는 규칙 문서에 근거가 모두 이어져 있을 때만 금액을 낸다. 이어지지 않았으면 견줄 금액이
+        없으므로 '건너뜀'으로 나오고, 까닭을 적는다. 견주려고 규칙이나 값을 고치지 않는다.
+        """
         try:
-            import home_acquisition_tax  # noqa: F401
-        except ImportError:
-            self.skipTest("주택 취득세 계산 스크립트(scripts/home_acquisition_tax.py)가 아직 없다. 생기면 이 표와 견준다")
-        self.fail("계산 스크립트가 생겼다. 이 자리를 스크립트 결과와 검산용 값을 견주는 테스트로 바꾼다")
+            answers = home_acquisition_tax.answer_cases()
+        except (home_acquisition_tax.Locked, home_acquisition_tax.MissingRule) as reason:
+            self.skipTest(f"주택 취득세 계산 스크립트가 금액을 내지 않는다: {reason}")
+        for case in ev.HOME_CASES:
+            row, amounts = self.rows[case], answers[case]["금액"]
+            with self.subTest(case=case, column=ev.HOME_RATE_COLUMN):
+                self.assertEqual(amounts[home_acquisition_tax.RATE]["값"], ev.to_rate(row[ev.HOME_RATE_COLUMN]))
+            with self.subTest(case=case, column=ev.HOME_EXEMPT_COLUMN):
+                self.assertEqual(answers[case][home_acquisition_tax.EXEMPT], row[ev.HOME_EXEMPT_COLUMN])
+            for column in ev.HOME_AMOUNTS:
+                with self.subTest(case=case, column=column):
+                    got = amounts[column]["값"]
+                    got = Decimal("0") if got is None else got  # 비과세는 합계에 0으로 넣는다 (사용자가 정함)
+                    expected = ev.to_amount(row[column])
+                    self.assertEqual(got, expected, f"사례 {case} {column}: 스크립트 {got}, 검산 값 {expected}, 차이 {got - expected}")
 
 
 class ReadRateTest(unittest.TestCase):
