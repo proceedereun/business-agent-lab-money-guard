@@ -257,15 +257,7 @@ class ScriptRulesTest(unittest.TestCase):
                 for column in tax.COLUMNS:
                     self.assertIsInstance(result[column], D)
 
-    def test_running_the_script_prints_no_amounts_before_verification(self):
-        import io
-        from contextlib import redirect_stdout
-
-        out = io.StringIO()
-        with redirect_stdout(out):
-            tax.main()
-        self.assertIn("검증 전", out.getvalue())
-        self.assertFalse(any(ch.isdigit() for ch in out.getvalue()))
+    # 잠겨 있을 때 금액을 내지 않는지는 tests/test_tax_answer.py 가 본다 (12월 10일에 옮김).
 
 
 if __name__ == "__main__":
