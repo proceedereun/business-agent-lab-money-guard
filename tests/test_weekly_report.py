@@ -176,7 +176,10 @@ class WeeklyReportTest(unittest.TestCase):
             self.assertIn(one["대기 항목"].split(": ", 1)[1], line)
         self.assertEqual(len([line for line in lines if "[근거 확인]" in line]), 1 if tax.read_basis()[tax.FROM_ARTICLE] else 0)
         self.assertEqual(len([line for line in lines if "[다시 확인]" in line]), 1 if wanted_marks(rows()) else 0)
-        self.assertEqual(len(lines), len(waiting) + len(handed) + 2)
+        from_weekly_run = report.weekly_items(report.read_weekly_state())  # 주간 실행이 올린 것 (달라진 조문, 새 영상)
+        self.assertEqual(len(lines), len(waiting) + len(handed) + 2 + len(from_weekly_run))
+        for item in from_weekly_run:
+            self.assertEqual(len([line for line in lines if line.endswith(item["한 줄"])]), 1)
         notes = self.text.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
         for one in others:  # 할 일로 세지 않는 대기 항목도 빠지지 않는다
             with self.subTest(person=one["인물"]):

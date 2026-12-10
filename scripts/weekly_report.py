@@ -9,11 +9,17 @@
   3. 연구·검토를 거치지 않은 근거. 조문들과 국세 20% 조문을 한 건으로 묶는다.
   4. "다시 확인할 항목" 표시가 붙은 통과. 표시가 몇 가지든 한 건으로 센다 (사용자가 고쳐 정함, 2026-12-10).
      첫 화면에는 한 줄만 두고, 표시별 주장 번호는 첫 화면 바로 아래의 표에 둔다.
+  5. 주간 실행의 조문 대조에서 인용한 문장이 없어진 주장("조문 달라짐")과 페이지를 못 받은 주장("조문 확인 못 함").
+     갈래마다 한 건으로 묶고 주장 번호를 나란히 적는다.
+  6. 주간 실행이 찾은 새 영상. 몇 개든 한 건이다. 영상의 제목은 싣지 않고 링크와 올라온 시각만 싣는다.
 그 밖의 것은 "알아 둘 것"에 둔다.
+
+주간 실행(weekly.py)이 적어 둔 상태 파일이 있으면 5, 6과 "알아 둘 것"의 두 줄을 거기서 읽는다.
 
 쓰는 법: python3 scripts/weekly_report.py [YYYY-MM-DD]   (날짜를 적지 않으면 오늘)
 """
 
+import json
 import sys
 from datetime import date
 from pathlib import Path
@@ -26,6 +32,8 @@ import verdicts
 
 REPORTS = Path(__file__).resolve().parent.parent / "wiki" / "reports"
 FILE_END = "-weekly-report.md"
+WEEKLY_STATE_FILE = REPORTS / "weekly-run-state.json"  # 주간 실행(weekly.py)이 쓴다
+ARTICLE_SAME, ARTICLE_CHANGED, ARTICLE_NOT_CHECKED = "그대로", "조문 달라짐", "조문 확인 못 함"
 MARKS_TITLE = "## 다시 확인할 표시"
 NOTES_TITLE = "## 알아 둘 것"
 DETAILS_TITLE = "## 자세히"
@@ -33,6 +41,50 @@ RECHECK = "다시 확인할 항목"
 HAND_OFF_START = "세무사 확인 필요"
 WAITING = (verdicts.WAITING, verdicts.UNKNOWN)
 BASIS_TITLE = "연구·검토를 거치지 않은 근거"
+
+
+def read_weekly_state(path=None):
+    """주간 실행이 적어 둔 상태. 돌린 적이 없으면 빈 것."""
+    path = Path(path or WEEKLY_STATE_FILE)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def weekly_items(weekly):
+    """주간 실행의 결과에서 나오는 할 일: 달라진 조문, 확인 못 한 조문, 새 영상."""
+    items = []
+    checked = weekly.get("조문 대조", {})
+    said = {ARTICLE_CHANGED: "다시 검증할지 정한다 (인용한 문장이 법제처 페이지에 없다)", ARTICLE_NOT_CHECKED: "다음 실행을 기다릴지 직접 볼지 정한다 (페이지를 받지 못했다)"}
+    for kind in (ARTICLE_CHANGED, ARTICLE_NOT_CHECKED):
+        found = [one for one in checked.get("결과", []) if one["결과"] == kind]
+        if found:
+            details = [f"조문 대조를 한 날: {checked.get('확인한 날', '')}. 규칙 문서와 판정은 고치지 않았다. 다시 검증할지는 사용자가 정한다."]
+            details += [f"  - 주장 {one['번호']}: {one['까닭']} {one['원문 주소']}".rstrip() for one in found]
+            items.append({"한 줄": f"[{kind}] 주장 " + ", ".join(one["번호"] for one in found) + f" — {said[kind]}", "자세히": details})
+    new = weekly.get("영상", {}).get("새 영상", [])
+    if new:
+        # 영상의 제목은 싣지 않는다. 사고팔라는 말이 섞여 있을 수 있다. 제목은 상태 파일에 있다.
+        details = [f"지난 실행 뒤에 처음 본 영상이다 (확인한 날 {weekly['영상'].get('확인한 날', '')}). 제목은 싣지 않았다. 제목은 `wiki/reports/{WEEKLY_STATE_FILE.name}`에 있다."]
+        details += [f"  - {one['채널']} / 올라온 시각 {one['올라온 시각']} / {one['링크']}" for one in new]
+        items.append({"한 줄": f"[새 영상] {len(new)}개 — 주장을 뽑을지 정한다", "자세히": details})
+    return items
+
+
+def weekly_notes(weekly):
+    """주간 실행이 한 것과 못 한 것을 "알아 둘 것"에 적는 줄."""
+    if not weekly:
+        return ["- 주간 실행(조문 대조, 새 영상 확인)의 기록이 없다. 이 보고서는 그 둘을 싣지 않았다."]
+    checked, videos = weekly.get("조문 대조", {}), weekly.get("영상", {})
+    results = checked.get("결과", [])
+    same = [one for one in results if one["결과"] == ARTICLE_SAME]
+    lines = [f"- 조문 대조 ({checked.get('확인한 날', '')}): 규칙 문서에 올라간 주장 {len(results)}개 가운데 {len(same)}개가 그대로다 (인용한 문장이 법제처 페이지에 있다)."]
+    seen = sum(len(channel["본 영상"]) for channel in videos.get("채널", {}).values())
+    line = f"- 새 영상 확인 ({videos.get('확인한 날', '')}): 새 영상 {len(videos.get('새 영상', []))}개. 지금까지 이미 본 것으로 적어 둔 영상은 {seen}개다."
+    if videos.get("첫 실행인 채널"):
+        line += " 첫 실행인 채널은 지금 있는 영상을 이미 본 것으로만 적었다: " + ", ".join(videos["첫 실행인 채널"]) + "."
+    lines.append(line)
+    if videos.get("확인 못 한 채널"):
+        lines.append("- 새 영상 확인을 하지 못했다: " + ", ".join(one["채널"] for one in videos["확인 못 한 채널"]) + ". 다음 실행에서 다시 본다.")
+    return lines
 
 
 def mark_kind(mark):
@@ -70,11 +122,12 @@ def rate_claims(basis):
     return [(key, basis[where][key]) for where, key in tax.NEEDS[tax.COMPUTED_TAX] if where == tax.FROM_CLAIM and key in basis[where]]
 
 
-def to_do(verdict_rows=None, basis=None, pending=None):
+def to_do(verdict_rows=None, basis=None, pending=None, weekly=None):
     """내가 할 일의 목록. 한 항목이 {"한 줄": 첫 화면의 글, "자세히": [아래에 둘 줄들]} 이다."""
     verdict_rows = claims.read_claims(verdicts.VERDICT_FILE.name) if verdict_rows is None else verdict_rows
     basis = tax.read_basis() if basis is None else basis
     pending = pending_items.read() if pending is None else pending
+    weekly = read_weekly_state() if weekly is None else weekly
     items = []
     for row in verdict_rows:
         if row["최종 판정"] in WAITING:
@@ -115,10 +168,10 @@ def to_do(verdict_rows=None, basis=None, pending=None):
             f"주장마다의 표시 글 전체는 판정 파일의 표시 칸에 있다: `wiki/claims/{verdicts.VERDICT_FILE.name}`",
         ]
         items.append({"한 줄": f"[다시 확인] 통과한 주장에 붙은 표시 {len(marks)}가지 (아래 표)", "자세히": details})
-    return items
+    return items + weekly_items(weekly)
 
 
-def notes(verdict_rows, basis, pending):
+def notes(verdict_rows, basis, pending, weekly):
     finals = [row["최종 판정"] for row in verdict_rows]
     lines = [
         f"- 주장 {len(finals)}개의 최종 판정: " + ", ".join(f"{final} {finals.count(final)}개" for final in verdicts.VERDICTS) + ".",
@@ -136,23 +189,25 @@ def notes(verdict_rows, basis, pending):
     not_passed = [row["번호"] for row in verdict_rows if row["최종 판정"] not in (verdicts.PASS, *WAITING) and RECHECK in row["표시"]]
     if not_passed:
         lines.append(f"- 통과가 아닌 주장에 붙은 \"{RECHECK}\" 표시는 할 일로 세지 않았다: " + ", ".join(not_passed) + ".")
+    lines += weekly_notes(weekly)
     lines.append("- 이 보고서의 인물은 모두 가상 인물이다. 금액은 싣지 않는다. 금액은 분석 자료에 있다: `wiki/reports/overseas-stock-analysis.md`")
     return lines
 
 
-def render(verdict_rows=None, basis=None, pending=None, today=None):
+def render(verdict_rows=None, basis=None, pending=None, today=None, weekly=None):
     verdict_rows = claims.read_claims(verdicts.VERDICT_FILE.name) if verdict_rows is None else verdict_rows
     basis = tax.read_basis() if basis is None else basis
     pending = pending_items.read() if pending is None else pending
+    weekly = read_weekly_state() if weekly is None else weekly
     today = today or date.today()
-    items = to_do(verdict_rows, basis, pending)
+    items = to_do(verdict_rows, basis, pending, weekly)
     lines = [f"# 이번 주 내가 할 일 {len(items)}건", "", f"{today.isoformat()} 주간 보고서 (해외주식 양도소득세, 가상 인물)", ""]
     lines += [f"{number}. {item['한 줄']}" for number, item in enumerate(items, start=1)]
     marks = marks_by_kind(verdict_rows)
     if marks:
         lines += ["", MARKS_TITLE, "", "| 표시 | 통과한 주장 |", "| --- | --- |"]
         lines += [f"| {kind} | {', '.join(numbers)} |" for kind, numbers in marks.items()]
-    lines += ["", NOTES_TITLE, "", *notes(verdict_rows, basis, pending), "", DETAILS_TITLE, "", "이 파일은 `scripts/weekly_report.py`가 쓴다. 손으로 고치지 않는다. 번호는 위의 할 일 번호와 같다.", ""]
+    lines += ["", NOTES_TITLE, "", *notes(verdict_rows, basis, pending, weekly), "", DETAILS_TITLE, "", "이 파일은 `scripts/weekly_report.py`가 쓴다. 손으로 고치지 않는다. 번호는 위의 할 일 번호와 같다.", ""]
     for number, item in enumerate(items, start=1):
         lines += [f"### {number}. {item['한 줄']}", "", *[line if line.startswith("  - ") else f"- {line}" for line in item["자세히"]], ""]
     return "\n".join(lines).rstrip("\n") + "\n"
