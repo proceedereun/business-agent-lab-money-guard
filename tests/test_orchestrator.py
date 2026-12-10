@@ -217,8 +217,8 @@ class ObservationShapeTest(unittest.TestCase):
 
     def test_command_line_takes_the_observations_and_prints_action_and_answer(self):
         out = io.StringIO()
-        with redirect_stdout(out):
-            o.main([json.dumps(OBSERVED["G"], ensure_ascii=False)])
+        with redirect_stdout(out), tempfile.TemporaryDirectory() as folder:  # 대기 항목은 저장소 밖에 적게 한다
+            o.main([json.dumps(OBSERVED["G"], ensure_ascii=False)], pending_file=Path(folder) / "p.json", private_file=Path(folder) / "q.json")
         text = out.getvalue()
         self.assertIn(stub.HAND_OFF, text)
         self.assertIn(o.ANSWER_START, text)

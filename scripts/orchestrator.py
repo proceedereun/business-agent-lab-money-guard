@@ -26,6 +26,7 @@ from datetime import date
 
 import orchestrator_stub as stub
 import overseas_stock_tax as tax
+import pending_items
 import sample_person
 
 choose_action = stub.choose_action  # 행동을 고르는 함수. 순서 3번의 것을 그대로 쓴다
@@ -327,14 +328,33 @@ def decide(seen, rules_file=None, trades=None, max_steps=10, situations=None):
     raise RuntimeError("행동이 끝나지 않는다")
 
 
-def main(arguments):
+def keep_pending(seen, result, pending_file=None, private_file=None, today=None):
+    """스크립트가 낸 대기 항목을 파일에 적어 둔다. 가상 인물의 것만 저장소의 파일에 둔다.
+
+    가상 인물인지는 이름이 거래 표나 상황 글에 있는지로 본다. 이름이 없으면 거래 표의 사례가 적혀 있어야 한다.
+    그 밖의 것은 커밋되지 않는 자리에 둔다.
+    """
+    if not result["주간 보고서"]:
+        return
+    trades = sample_person.read_trades()
+    if seen[PERSON]:
+        sample = not person_not_found(seen, trades)
+    else:
+        sample = seen[CASE] in {trade["case"] for trade in trades}
+    path = (pending_file or pending_items.PENDING_FILE) if sample else (private_file or pending_items.PRIVATE_FILE)
+    pending_items.record(result["주간 보고서"], seen[PERSON], seen[CASE], result["행동"][-1][0], today or date.today(), path)
+
+
+def main(arguments, pending_file=None, private_file=None, today=None):
     if len(arguments) != 1:
         sys.exit("쓰는 법: python3 scripts/orchestrator.py '<관찰을 적은 JSON>'")
     text = sys.stdin.read() if arguments[0] == "-" else arguments[0]
     try:
-        result = decide(json.loads(text))
+        seen = json.loads(text)
+        result = decide(seen)
     except ValueError as problem:
         sys.exit(f"관찰을 읽지 못했다. 답을 만들지 않았다. {problem}")
+    keep_pending(seen, result, pending_file, private_file, today)
     print("스크립트가 고른 행동:")
     for number, (action, reason) in enumerate(result["행동"], start=1):
         print(f"  {number}. {action}  <- {reason}")
