@@ -19,9 +19,11 @@
          (JSON 자리에 - 를 적으면 표준 입력에서 읽는다)
          python3 scripts/orchestrator.py --keep-pending '<관찰을 적은 JSON>'
          (이 옵션을 줄 때만 대기 항목을 파일에 쌓는다. 돌리기만 해서는 어떤 파일도 바뀌지 않는다)
+         총괄을 부르는 명령(scripts/ask.sh)은 옵션 대신 환경 값 MONEY_GUARD_KEEP_PENDING=1 을 넣어 같은 일을 시킨다.
 """
 
 import json
+import os
 import sys
 from copy import deepcopy
 from datetime import date
@@ -56,6 +58,8 @@ FIELDS = [ASKS_ADVICE, INCOME, ASSET, JUDGMENT, SALE_DAYS, CASE, PERSON]
 
 # 이 옵션을 줄 때만 대기 항목을 파일에 쌓는다 (사용자가 정함, 2026-12-10). 총괄의 정의 파일에 있는 명령에는 이 옵션이 없다
 KEEP_OPTION = "--keep-pending"
+# 총괄을 부르는 명령(scripts/ask.sh)이 넣는 환경 값. 값이 "1"이면 옵션을 준 것과 같다. 총괄은 정의 파일의 명령대로 옵션 없이 돌린다
+KEEP_ENV = "MONEY_GUARD_KEEP_PENDING"
 USAGE = f"쓰는 법: python3 scripts/orchestrator.py [{KEEP_OPTION}] '<관찰을 적은 JSON>'"
 ANSWER_START = "=== 답에 옮길 글: 여기부터 ==="
 ANSWER_END = "=== 답에 옮길 글: 여기까지 ==="
@@ -350,7 +354,7 @@ def keep_pending(seen, result, pending_file=None, private_file=None, today=None)
     pending_items.record(result["주간 보고서"], seen[PERSON], seen[CASE], result["행동"][-1][0], today or date.today(), path)
 
 
-def main(arguments, pending_file=None, private_file=None, today=None):
+def main(arguments, pending_file=None, private_file=None, today=None, environ=None):
     options = [one for one in arguments if one.startswith("--")]
     rest = [one for one in arguments if not one.startswith("--")]
     if len(rest) != 1 or any(one != KEEP_OPTION for one in options):
@@ -361,7 +365,8 @@ def main(arguments, pending_file=None, private_file=None, today=None):
         result = decide(seen)
     except ValueError as problem:
         sys.exit(f"관찰을 읽지 못했다. 답을 만들지 않았다. {problem}")
-    if options:
+    environ = os.environ if environ is None else environ
+    if options or environ.get(KEEP_ENV) == "1":
         keep_pending(seen, result, pending_file, private_file, today)
     print("스크립트가 고른 행동:")
     for number, (action, reason) in enumerate(result["행동"], start=1):

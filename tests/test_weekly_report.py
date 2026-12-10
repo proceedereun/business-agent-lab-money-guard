@@ -264,7 +264,7 @@ class PendingItemsTest(unittest.TestCase):
             arguments.insert(0 if option_first else 1, o.KEEP_OPTION)
         out = io.StringIO()
         with redirect_stdout(out):
-            o.main(arguments, pending_file=self.repo_file, private_file=self.private_file, today=DAY)
+            o.main(arguments, pending_file=self.repo_file, private_file=self.private_file, today=DAY, environ={})
         return out.getvalue()
 
     def test_just_running_the_script_keeps_nothing(self):
@@ -291,14 +291,14 @@ class PendingItemsTest(unittest.TestCase):
     def test_the_same_item_of_the_same_person_is_kept_once_even_on_another_day_or_with_another_case(self):
         self.run_script(self.seen())
         with redirect_stdout(io.StringIO()):
-            o.main([o.KEEP_OPTION, json.dumps(self.seen(**{"소득의 종류": "모름"}), ensure_ascii=False)], pending_file=self.repo_file, private_file=self.private_file, today=date(2026, 12, 17))
+            o.main([o.KEEP_OPTION, json.dumps(self.seen(**{"소득의 종류": "모름"}), ensure_ascii=False)], pending_file=self.repo_file, private_file=self.private_file, today=date(2026, 12, 17), environ={})
         kept = pending_items.read(self.repo_file)
         self.assertEqual(len(kept), 1)
         self.assertEqual(kept[0]["날짜"], "2026-12-10")  # 처음 적힌 날을 남긴다
 
     def test_an_option_the_script_does_not_know_stops_it(self):
         with self.assertRaises(SystemExit):
-            o.main(["--모르는-옵션", json.dumps(self.seen(), ensure_ascii=False)], pending_file=self.repo_file, private_file=self.private_file, today=DAY)
+            o.main(["--모르는-옵션", json.dumps(self.seen(), ensure_ascii=False)], pending_file=self.repo_file, private_file=self.private_file, today=DAY, environ={})
         self.assertFalse(self.repo_file.exists())
 
     def seen(self, **changes):
