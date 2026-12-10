@@ -1,0 +1,315 @@
+"""총괄의 판단과 행동: 관찰을 받아 다음 행동을 고르고, 실행하고, 답에 옮길 글을 만든다.
+
+총괄 서브에이전트(.claude/agents/orchestrator.md)가 하는 일은 셋이다.
+  (가) 질문과 상황 글을 읽고 관찰을 뽑는다. 이 일만 모델이 한다.
+  (나) 관찰을 이 스크립트에 넘겨 다음 행동을 받는다. 행동은 이 스크립트가 고른다.
+  (다) 이 스크립트가 낸 글을 답에 그대로 옮긴다. 숫자는 계산 스크립트가 낸 것이다.
+
+행동을 고르는 함수는 순서 3번에서 만든 것(orchestrator_stub.choose_action)을 그대로 쓴다.
+이번에 진짜로 바꾼 행동은 넷이다: 계산, 세무사 확인으로 넘기기, 이 세금 대상이 아니라고 답하기,
+어느 해 세금인지 정하기. 연구·검토·재확인을 부르는 행동 셋(STILL_STUBS)은 아직 임시 함수다.
+상태만 바꾸고 에이전트를 부르지 않는다. 지금은 질문이 오면 늘 바로 답하게 해 두어서
+(검증 전이면 표시를 붙여 숫자 없이 답함) 이 셋은 이 스크립트의 길에서 불리지 않는다.
+
+이 스크립트가 읽는 것: 규칙 문서(wiki/rules/), 가상 인물의 거래와 환율(wiki/sample-person/).
+사용자가 정해 둔 답과 주장 표, 요구사항 문서는 읽지 않는다. 모델을 부르지 않는다.
+
+쓰는 법: python3 scripts/orchestrator.py '<관찰을 적은 JSON>'
+         (JSON 자리에 - 를 적으면 표준 입력에서 읽는다)
+"""
+
+import json
+import sys
+from copy import deepcopy
+from datetime import date
+
+import orchestrator_stub as stub
+import overseas_stock_tax as tax
+import sample_person
+
+choose_action = stub.choose_action  # 행동을 고르는 함수. 순서 3번의 것을 그대로 쓴다
+
+# --- 관찰의 모양: 총괄 서브에이전트가 이 칸들을 채워 넘긴다 ---
+
+ASKS_ADVICE, INCOME, ASSET, JUDGMENT, SALE_DAYS, CASE = (
+    "사고팔라는 권유를 구하는가",
+    "소득의 종류",
+    "자산의 종류",
+    "판단이 필요한 것",
+    "매도의 결제일",
+    "거래 파일의 사례",
+)
+YES, NO, UNKNOWN = "예", "아니오", "모름"
+TRANSFER, DIVIDEND, OTHER = "양도", "배당", "그 밖"
+OVERSEAS_STOCK, DOMESTIC_ETF, DOMESTIC_STOCK = "해외 시장에 상장된 주식", "국내 시장에 상장된 ETF", "국내 주식"
+ALLOWED = {
+    ASKS_ADVICE: [YES, NO],
+    INCOME: [TRANSFER, DIVIDEND, OTHER, UNKNOWN],
+    ASSET: [OVERSEAS_STOCK, DOMESTIC_ETF, DOMESTIC_STOCK, OTHER, UNKNOWN],
+}
+FIELDS = [ASKS_ADVICE, INCOME, ASSET, JUDGMENT, SALE_DAYS, CASE]
+
+ANSWER_START = "=== 답에 옮길 글: 여기부터 ==="
+ANSWER_END = "=== 답에 옮길 글: 여기까지 ==="
+NOT_VERIFIED = "[검증 전]"
+
+# 세무사에게 가져갈 것. 까닭의 글에 이 낱말이 있으면 그 목록을 쓴다. 에이전트가 적은 목록이고 법으로 확인한 것이 아니다.
+# "규칙"은 그 까닭에 닿는 근거를 규칙 문서에서 찾을 자리다. 없으면 '검증 전' 표시를 붙인다.
+HAND_OFF_NOTES = {
+    "증여": {
+        "가져갈 것": [
+            "증여받은 날과 증여한 사람과의 관계",
+            "증여받을 때의 평가액과 증여세 신고 자료",
+            "증여한 사람이 그 주식을 처음 산 날과 산 금액",
+            "판 날(결제일)과 판 금액, 수수료",
+        ],
+        "규칙": [(tax.FROM_CLAIM, "C20"), (tax.FROM_ARTICLE, "소득세법 제97조의2 제1항, 제2항")],
+    },
+    "주식 보상": {
+        "가져갈 것": [
+            "주식을 받은 날과 받은 주식 수",
+            "받은 날의 주가와 회사가 급여로 처리한 내역 (급여 명세 등)",
+            "판 날(결제일)과 판 금액, 수수료",
+            "주식이 들어 있는 계좌와 증권사",
+        ],
+        "규칙": [],
+    },
+    "명의": {
+        "가져갈 것": ["계좌와 주식이 누구 이름으로 되어 있는지 보여 주는 자료", "산 돈을 실제로 낸 사람과 그 기록", "거래 내역 (결제일, 주식 수, 대금, 수수료)"],
+        "규칙": [],
+    },
+    "자금 출처": {
+        "가져갈 것": ["산 돈이 어디서 왔는지 보여 주는 기록 (이체 내역 등)", "거래 내역 (결제일, 주식 수, 대금, 수수료)"],
+        "규칙": [],
+    },
+}
+DEFAULT_TO_BRING = ["상황을 적은 글", "거래 내역 (결제일, 주식 수, 대금, 수수료)"]
+
+# 이 세금 대상이 아닐 때 어떤 세금에 해당하는지. 에이전트가 적은 글이고 근거 규칙이 규칙 문서에 없다.
+# 그래서 답에는 늘 '검증 전' 표시가 붙는다. 여기 없는 까닭이면 어떤 세금인지 답하지 않는다.
+OTHER_TAX_NOTES = {
+    "양도가 아니라 배당": "주식을 판 것이 아니라 배당금을 받은 것이다. 양도소득이 아니라 배당소득에 해당한다.",
+    DOMESTIC_ETF: "국내 시장에 상장된 ETF는 해외 시장에 상장된 주식이 아니다. 매매차익은 배당소득으로 과세되는 쪽에 해당한다.",
+}
+
+
+def check_observations(seen):
+    """관찰이 정해진 모양인지 본다. 아니면 ValueError. 짐작으로 채우지 않는다."""
+    if not isinstance(seen, dict):
+        raise ValueError("관찰은 칸 이름과 값으로 된 JSON 하나여야 한다")
+    problems = [f"'{field}' 칸이 없다" for field in FIELDS if field not in seen]
+    problems += [f"모르는 칸이다: '{field}'" for field in seen if field not in FIELDS]
+    for field, allowed in ALLOWED.items():
+        if field in seen and seen[field] not in allowed:
+            problems.append(f"'{field}' 칸은 {' / '.join(allowed)} 가운데 하나여야 한다")
+    for field in (JUDGMENT, SALE_DAYS):
+        if field in seen and not (isinstance(seen[field], list) and all(isinstance(one, str) for one in seen[field])):
+            problems.append(f"'{field}' 칸은 글의 목록이어야 한다 (없으면 빈 목록)")
+    if isinstance(seen.get(SALE_DAYS), list):
+        for day in seen[SALE_DAYS]:
+            try:
+                date.fromisoformat(day)
+            except (TypeError, ValueError):
+                problems.append(f"'{SALE_DAYS}' 칸의 날짜는 YYYY-MM-DD 모양이어야 한다: {day}")
+    if CASE in seen and not isinstance(seen[CASE], str):
+        problems.append(f"'{CASE}' 칸은 글이어야 한다 (없으면 빈칸)")
+    if problems:
+        raise ValueError("; ".join(problems))
+
+
+def _rule_status(rules_file):
+    """규칙 문서가 금액을 내도 되는 상태이고 필요한 근거가 다 있으면 계산해도 된다."""
+    try:
+        basis = tax.read_basis(rules_file)
+        tax.ensure_open(basis)
+        for column in tax.COLUMNS:
+            tax.bases_of(column, basis)
+    except (tax.Locked, tax.MissingRule):
+        return stub.RULE_NONE
+    return stub.RULE_VERIFIED
+
+
+def to_state(seen, rules_file=None, trades=None):
+    """관찰을 행동을 고르는 함수가 보는 상태로 옮긴다. 날짜가 적용 기간 안인지는 여기서 따진다."""
+    check_observations(seen)
+    start, end = tax.read_period(rules_file)
+    outside = [day for day in seen[SALE_DAYS] if not start <= date.fromisoformat(day) <= end]
+    not_this_tax = None
+    if seen[INCOME] == DIVIDEND:
+        not_this_tax = "양도가 아니라 배당"
+    elif seen[INCOME] == OTHER:
+        not_this_tax = "양도로 생긴 소득이 아니다"
+    elif seen[ASSET] in (DOMESTIC_ETF, DOMESTIC_STOCK):
+        not_this_tax = seen[ASSET]
+    elif seen[ASSET] == OTHER:
+        not_this_tax = "해외 시장에 상장된 주식이 아니다"
+    missing = [{"name": field, "default": None} for field in (INCOME, ASSET) if seen[field] == UNKNOWN]
+    trades = sample_person.read_trades() if trades is None else trades
+    if seen[CASE] not in {trade["case"] for trade in trades}:
+        missing.append({"name": "거래 내역 (결제일, 주식 수, 대금, 수수료)", "default": None})
+    return stub.new_state(
+        asks_trade_advice=seen[ASKS_ADVICE] == YES,
+        not_this_tax=not_this_tax,
+        settles_in_another_year=bool(outside),
+        needs_judgment=", ".join(seen[JUDGMENT]) or None,
+        missing=missing,
+        rule_status=_rule_status(rules_file),
+        wants_answer_now=True,  # 질문이 오면 바로 답한다. 검증 전이면 표시를 붙여 숫자 없이 답한다
+        case=seen[CASE],
+        days_outside=outside,
+        period=(start, end),
+        rules_file=rules_file,
+        answer="",
+    )
+
+
+# --- 진짜로 바꾼 행동 넷 ---
+
+
+def calculate(state):
+    """계산 스크립트를 돌려 그 출력을 그대로 받아 둔다. 이 코드는 금액을 만들거나 고치지 않는다."""
+    answers = tax.answer_cases(rules_file=state["rules_file"])
+    label = next(word for word in tax.OPEN_STATES if tax.ensure_open(tax.read_basis(state["rules_file"])).startswith(word))
+    notes = {
+        tax.PARTLY: "이 답의 금액은 검증을 통과한 규칙과 연구·검토를 거치지 않은 근거를 함께 써서 낸 것이다. 금액마다 근거의 갈래가 붙어 있다.",
+        tax.FULLY: "이 답의 금액은 검증을 통과한 규칙으로 낸 것이다.",
+    }
+    lines = [f"[{label}] {notes[label]}", *tax.render_header(state["rules_file"]), "", tax.render_answer(state["case"], answers[state["case"]])]
+    state["calc_result"] = "\n".join(lines)
+
+
+def _rule_lines(wanted, basis):
+    lines = []
+    for where, key in wanted:
+        try:
+            found = tax.find_basis(where, key, basis)
+        except tax.MissingRule:
+            continue
+        link = f" {found['링크']}" if found["링크"] else ""
+        lines.append(f"  [{found['갈래']}] {found['근거']}: {found['설명']}{link}")
+    return lines
+
+
+def hand_off(state):
+    """계산하지 않고 '세무사 확인 필요'로 넘긴다. 넘기는 까닭과 세무사에게 가져갈 것을 적는다."""
+    reason = state["needs_judgment"]
+    basis = tax.read_basis(state["rules_file"])
+    to_bring, rules = [], []
+    for word, note in HAND_OFF_NOTES.items():
+        if word in reason:
+            to_bring += [item for item in note["가져갈 것"] if item not in to_bring]
+            rules += _rule_lines(note["규칙"], basis)
+    lines = [
+        "세무사 확인 필요. 계산하지 않는다.",
+        f"넘기는 까닭: {reason}. 계산으로 답이 정해지지 않고 판단이 필요한 일이다.",
+        "이 까닭에 닿는 규칙 문서의 근거:",
+        *(rules or [f"  {NOT_VERIFIED} 이 까닭에 닿는 규칙이 규칙 문서에 없다."]),
+        "세무사에게 가져갈 것 (에이전트가 적은 목록이다. 법으로 확인한 것이 아니다):",
+        *[f"  - {item}" for item in (to_bring or DEFAULT_TO_BRING)],
+    ]
+    state["answer"] = "\n".join(lines)
+    state["pending_for_report"].append(f"세무사 확인 필요: {reason}")
+
+
+def not_this_tax(state):
+    """이 세금 대상이 아니라는 것과 어떤 세금에 해당하는지를 답한다. 금액은 내지 않는다."""
+    reason = state["not_this_tax"]
+    other = OTHER_TAX_NOTES.get(reason, "어떤 세금에 해당하는지는 규칙 문서에 없어 답하지 않는다.")
+    lines = [
+        f"해외주식 양도소득세 대상이 아니다: {reason}.",
+        f"{NOT_VERIFIED} {other}",
+        f"{NOT_VERIFIED} 이 분류의 근거 규칙은 규칙 문서에 없다. 금액은 내지 않는다.",
+    ]
+    state["answer"] = "\n".join(lines)
+    state["pending_for_report"].append(f"이 세금 대상이 아니라고 답함 (근거 규칙 검증 전): {reason}")
+
+
+def determine_tax_year(state):
+    """매도의 결제일로 어느 해의 세금인지 정하고 근거를 보인다. 해는 날짜에서 읽는다."""
+    start, end = state["period"]
+    basis = tax.read_basis(state["rules_file"])
+    rule = _rule_lines([(tax.FROM_METHOD, 10)], basis) or [f"  {NOT_VERIFIED} 근거 규칙이 규칙 문서에 없다."]
+    lines = ["어느 해의 세금인지는 매도의 결제일로 정한다."]
+    for day in state["days_outside"]:
+        year = date.fromisoformat(day).year
+        lines.append(f"매도의 결제일 {day}은 이 규칙의 적용 기간({start.isoformat()} ~ {end.isoformat()}) 밖이다. 이 거래는 {year}년의 세금으로 본다.")
+    lines += [
+        "적용 기간의 세금 계산에는 이 거래를 넣지 않는다. 금액은 내지 않는다.",
+        "근거:",
+        *rule,
+        "  이 근거는 연구·검토의 한 바퀴를 돈 것이 아니다.",
+    ]
+    state["answer"] = "\n".join(lines)
+    state["pending_for_report"].append("다른 해 귀속 거래: 그 해 계산 때 다시 본다 (매도의 결제일 " + ", ".join(state["days_outside"]) + ")")
+
+
+# 연구·검토·재확인을 부르는 행동은 아직 임시 함수다. 상태만 바꾸고 에이전트를 부르지 않는다.
+STILL_STUBS = {
+    stub.REQUEST_RESEARCH: stub.stub_research,
+    stub.REQUEST_REVIEW: stub.stub_review,
+    stub.REQUEST_RECHECK: stub.stub_recheck,
+}
+ACTIONS = {
+    **STILL_STUBS,
+    stub.APPLY_DEFAULT: stub.stub_apply_default,
+    stub.ANSWER_MARKED: stub.stub_answer_marked,
+    stub.RUN_CALCULATION: calculate,
+    stub.HAND_OFF: hand_off,
+    stub.NOT_THIS_TAX: not_this_tax,
+    stub.DETERMINE_TAX_YEAR: determine_tax_year,
+}
+
+
+def _closing_answer(action, reason, state):
+    """끝나는 행동 가운데 위의 넷이 아닌 것의 답."""
+    if action == stub.ANSWER_VERIFIED:
+        return state["calc_result"]
+    if action == stub.DECLINE_TRADE_ADVICE:
+        return "종목이나 자산을 사고팔지에 대해서는 답하지 않는다. 세금이 어떻게 계산되는지는 물으면 답한다."
+    if action == stub.ASK_USER:
+        return f"답하려면 더 알아야 한다. {reason}. 짐작으로 채우지 않는다."
+    if action == stub.ANSWER_MARKED:
+        return f"{NOT_VERIFIED} 규칙 문서가 금액을 내도 되는 상태가 아니거나 필요한 근거가 빠져 있다. 금액은 내지 않는다. 규칙의 검증은 주간 보고서의 대기 항목으로 올린다."
+    if action == stub.REPORT_RULE_FAILED:
+        return "규칙이 검증에 떨어졌다. 금액은 내지 않는다."
+    return state["answer"]
+
+
+def decide(seen, rules_file=None, trades=None, max_steps=10):
+    """관찰 → 행동 고르기 → 실행 → 다시 관찰을 끝나는 행동이 나올 때까지 되풀이한다.
+
+    돌려주는 것: {"행동": [(행동, 까닭), …], "답": 답에 옮길 글, "주간 보고서": 대기 항목}
+    """
+    state = deepcopy(to_state(seen, rules_file, trades))
+    steps = []
+    for _ in range(max_steps):
+        action, reason = choose_action(state)
+        steps.append((action, reason))
+        if action in ACTIONS:
+            ACTIONS[action](state)
+        if action in stub.FINAL_ACTIONS:
+            answer = state["answer"] or _closing_answer(action, reason, state)
+            return {"행동": steps, "답": answer, "주간 보고서": state["pending_for_report"]}
+    raise RuntimeError("행동이 끝나지 않는다")
+
+
+def main(arguments):
+    if len(arguments) != 1:
+        sys.exit("쓰는 법: python3 scripts/orchestrator.py '<관찰을 적은 JSON>'")
+    text = sys.stdin.read() if arguments[0] == "-" else arguments[0]
+    try:
+        result = decide(json.loads(text))
+    except ValueError as problem:
+        sys.exit(f"관찰을 읽지 못했다. 답을 만들지 않았다. {problem}")
+    print("스크립트가 고른 행동:")
+    for number, (action, reason) in enumerate(result["행동"], start=1):
+        print(f"  {number}. {action}  <- {reason}")
+    print(ANSWER_START)
+    print(result["답"])
+    print(ANSWER_END)
+    if result["주간 보고서"]:
+        print("주간 보고서 대기 항목: " + "; ".join(result["주간 보고서"]))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

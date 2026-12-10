@@ -277,6 +277,18 @@ def render_answer(case, answer):
     return "\n".join(lines)
 
 
+def render_header(rules_file=None):
+    """답의 머리에 붙는 줄들: 규칙 문서의 검증 상태, 국세만 낸다는 것, 갈래의 뜻."""
+    state = ensure_open(read_basis(rules_file))
+    lines = [
+        "해외주식 양도소득세 계산 — 가상 인물의 가상 거래다",
+        f"규칙 문서의 검증 상태: {state.replace('**', '')}",
+        "이 스크립트는 국세(양도소득세)만 낸다. 지방소득세는 내지 않는다.",
+        "금액 아래의 줄은 그 금액에서 새로 쓰인 근거다. 대괄호 안은 근거의 갈래다:",
+    ]
+    return lines + [f"  [{kind}] {note}" for kind, note in KIND_NOTES.items()]
+
+
 def main(wanted=None, rules_file=None):
     try:
         answers = answer_cases(rules_file=rules_file)
@@ -286,13 +298,7 @@ def main(wanted=None, rules_file=None):
     except MissingRule as missing:
         print(f"금액을 내지 않는다. {missing}")
         return
-    state = ensure_open(read_basis(rules_file))
-    print("해외주식 양도소득세 계산 — 가상 인물의 가상 거래다")
-    print(f"규칙 문서의 검증 상태: {state.replace('**', '')}")
-    print("이 스크립트는 국세(양도소득세)만 낸다. 지방소득세는 내지 않는다.")
-    print("금액 아래의 줄은 그 금액에서 새로 쓰인 근거다. 대괄호 안은 근거의 갈래다:")
-    for kind, note in KIND_NOTES.items():
-        print(f"  [{kind}] {note}")
+    print("\n".join(render_header(rules_file)))
     for case in sorted(answers):
         if not wanted or case in wanted:
             print()
