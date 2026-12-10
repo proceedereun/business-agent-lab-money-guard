@@ -11,10 +11,16 @@ Codex의 설정 파일과 로그인 값은 이 코드가 읽지도 고치지도 
 `-c` 로 이번 한 번에만 넘긴다 (사용자가 정함, 2026-12-09: medium). 넘긴 값은 주장마다 입력 파일의
 "검토 설정"에 적는다.
 
+Codex가 실제로 쓴 생각하는 정도도 따로 적는다 (사용자가 시킴, 2026-12-10). `--json` 기록에는 그 값이
+없다. Codex에게 진단 출력을 켜게 하면(RUST_LOG=debug) 표준 오류의 줄마다 그 차례에 쓴 값이
+`codex.turn.reasoning_effort=…` 로 찍힌다. 거기서 값만 읽는다. 진단 출력에는 계정 이름이 섞여
+나오므로 원문은 어디에도 두지 않는다.
+
 쓰는 법: python3 scripts/codex_review.py C01 [C02 …]
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +36,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LOG_DIR = ROOT / "private" / "codex-logs"
 TIMEOUT_SECONDS = 1800
 REASONING_EFFORT = "medium"  # Codex의 생각하는 정도 (사용자가 정함, 2026-12-09)
+ACTUAL_EFFORT_KEY = "Codex가 실제로 쓴 생각하는 정도"  # 입력 파일의 "검토 설정" 안에 넘긴 값과 따로 적는다
+EFFORT_IN_DIAGNOSTICS = re.compile(r"codex\.turn\.reasoning_effort=\"?([A-Za-z]+)")
 
 
 def forbidden_words(repo=ROOT):
@@ -167,6 +175,24 @@ def codex_command(work_dir, answer_file):
     ]  # fmt: skip
 
 
+def actual_effort(diagnostics):
+    """Codex의 진단 출력에서 그 차례에 실제로 쓴 생각하는 정도를 읽는다: (값, 그 값이 찍힌 줄 수).
+
+    값이 여럿이면 쉼표로 이어 그대로 보여 준다. 찍힌 것이 없으면 ("", 0)이다.
+    """
+    found = EFFORT_IN_DIAGNOSTICS.findall(diagnostics or "")
+    return ", ".join(sorted(set(found))), len(found)
+
+
+def actual_effort_note(diagnostics):
+    """입력 파일에 적을 글. 값을 어디서 읽었는지, 또는 남지 않았다는 것을 함께 적는다."""
+    value, lines = actual_effort(diagnostics)
+    if not value:
+        return "기록에 없음 (Codex의 진단 출력에 codex.turn.reasoning_effort 가 찍히지 않았다)"
+    where = f"(Codex의 진단 출력 codex.turn.reasoning_effort 에서 읽은 값, {lines}줄)"
+    return f"값이 여럿: {value} {where}" if "," in value else f"{value} {where}"
+
+
 def _outside_env():
     """저장소 경로가 든 환경 값은 넘기지 않는다. 나머지는 그대로 둔다."""
     words = [str(ROOT), ROOT.name]
@@ -174,7 +200,7 @@ def _outside_env():
 
 
 def run_codex(prompt, runner=subprocess.run):
-    """저장소 밖의 빈 폴더에서 Codex를 부르고 (실행 기록, 답)을 돌려준다. 폴더는 끝나면 지운다."""
+    """저장소 밖의 빈 폴더에서 Codex를 부르고 (실행 기록, 답, 진단 출력)을 돌려준다. 폴더는 끝나면 지운다."""
     work_dir = Path(tempfile.mkdtemp(prefix="review-work-")).resolve()
     answer_dir = Path(tempfile.mkdtemp(prefix="review-answer-")).resolve()
     try:
@@ -184,6 +210,7 @@ def run_codex(prompt, runner=subprocess.run):
         answer_file = answer_dir / "answer.txt"
         env = _outside_env()
         env["PWD"] = str(work_dir)
+        env["RUST_LOG"] = "debug"  # 진단 출력을 켠다. 실제로 쓴 생각하는 정도를 읽으려는 것이다
         try:
             done = runner(
                 codex_command(work_dir, answer_file),
@@ -194,11 +221,14 @@ def run_codex(prompt, runner=subprocess.run):
                 env=env,
                 timeout=TIMEOUT_SECONDS,
             )
-            log = done.stdout or ""
+            log, diagnostics = done.stdout or "", getattr(done, "stderr", "") or ""
         except subprocess.TimeoutExpired as late:
-            log = late.stdout if isinstance(late.stdout, str) else (late.stdout or b"").decode("utf-8", "replace")
+            log, diagnostics = (
+                part if isinstance(part, str) else (part or b"").decode("utf-8", "replace")
+                for part in (late.stdout, late.stderr)
+            )
         answer = answer_file.read_text(encoding="utf-8") if answer_file.exists() else ""
-        return log, answer
+        return log, answer, diagnostics
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
         shutil.rmtree(answer_dir, ignore_errors=True)
@@ -211,7 +241,7 @@ def review(claim, today, stamp=None, runner=subprocess.run, fetch=citations.fetc
     research = verdicts.load_inputs(inputs_path).get(number, {}).get("연구")
     if not research:
         raise ValueError(f"{number}: 연구 판정이 아직 없다. 연구를 먼저 한다.")
-    log, answer = run_codex(build_prompt(claim, research), runner=runner)
+    log, answer, diagnostics = run_codex(build_prompt(claim, research), runner=runner)
 
     log_dir = log_dir or LOG_DIR
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -223,7 +253,10 @@ def review(claim, today, stamp=None, runner=subprocess.run, fetch=citations.fetc
     inputs = verdicts.load_inputs(inputs_path)
     entry = inputs.setdefault(number, {})
     entry["실행 기록"] = log_result
-    entry[verdicts.REVIEW_SETTING_KEY] = {"생각하는 정도": f"{REASONING_EFFORT} (명령줄 -c model_reasoning_effort 로 넘긴 값)"}
+    entry[verdicts.REVIEW_SETTING_KEY] = {
+        "생각하는 정도": f"{REASONING_EFFORT} (명령줄 -c model_reasoning_effort 로 넘긴 값)",
+        ACTUAL_EFFORT_KEY: actual_effort_note(diagnostics),
+    }
     entry.pop("검토", None)
     entry.pop("검토 인용", None)
     if log_result == verdicts.LOG_CLEAN:

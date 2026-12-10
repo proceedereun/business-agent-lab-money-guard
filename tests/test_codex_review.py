@@ -139,14 +139,46 @@ class PromptTest(unittest.TestCase):
 class FakeCodex:
     """codex exec 대신 불린다. 기록을 돌려주고 답 파일을 쓴다."""
 
-    def __init__(self, log, answer):
-        self.log, self.answer, self.calls = log, answer, []
+    def __init__(self, log, answer, diagnostics=""):
+        self.log, self.answer, self.diagnostics, self.calls = log, answer, diagnostics, []
 
     def __call__(self, command, **options):
         self.calls.append((command, options))
         if self.answer is not None:
             Path(command[command.index("-o") + 1]).write_text(self.answer, encoding="utf-8")
-        return type("Done", (), {"stdout": self.log, "returncode": 0})()
+        return type("Done", (), {"stdout": self.log, "stderr": self.diagnostics, "returncode": 0})()
+
+
+def diagnostic_lines(*efforts):
+    """Codex가 표준 오류로 내는 진단 줄을 지어낸다. 계정 이름 같은 것이 섞여 나온다."""
+    lines = ["WARNING: 지어낸 경고 한 줄"]
+    for effort in efforts:
+        lines.append(
+            'INFO session_loop{thread_id=t-1}:turn{otel.name="session_task.turn" model=지어낸-모델 '
+            f'codex.turn.reasoning_effort={effort}}}: codex_otel: user.email="nobody@example.invalid"'
+        )
+    return "\n".join(lines) + "\n"
+
+
+class ActualEffortTest(unittest.TestCase):
+    """Codex가 실제로 쓴 생각하는 정도는 스크립트가 넘긴 값과 따로 읽는다."""
+
+    def test_reads_the_value_codex_wrote_for_the_turn(self):
+        self.assertEqual(r.actual_effort(diagnostic_lines("medium", "medium", "medium")), ("medium", 3))
+        self.assertEqual(r.actual_effort(diagnostic_lines("low")), ("low", 1))
+
+    def test_nothing_to_read(self):
+        for text in ["", "WARNING: 지어낸 경고 한 줄\n", None]:
+            self.assertEqual(r.actual_effort(text), ("", 0))
+
+    def test_more_than_one_value_is_shown_as_it_is(self):
+        self.assertEqual(r.actual_effort(diagnostic_lines("low", "medium", "low")), ("low, medium", 3))
+
+    def test_note_says_where_the_value_came_from_or_that_there_is_none(self):
+        self.assertTrue(r.actual_effort_note(diagnostic_lines("medium", "medium")).startswith("medium ("))
+        self.assertIn("2줄", r.actual_effort_note(diagnostic_lines("medium", "medium")))
+        self.assertTrue(r.actual_effort_note("").startswith("기록에 없음"))
+        self.assertTrue(r.actual_effort_note(diagnostic_lines("low", "medium")).startswith("값이 여럿: low, medium"))
 
 
 def page(url):
@@ -194,6 +226,32 @@ class ReviewTest(unittest.TestCase):
         self.assertIn("| C99 | 통과 | 통과 | 통과 |", self.paths["verdict_path"].read_text(encoding="utf-8"))
         self.assertEqual(len(list(self.paths["log_dir"].glob("C99-*.jsonl"))), 1)
         self.assertIn("medium", entry[verdicts.REVIEW_SETTING_KEY]["생각하는 정도"])
+
+    def test_asks_codex_for_its_diagnostics(self):
+        codex = FakeCodex(log_lines(), json.dumps(REPORT, ensure_ascii=False))
+        self.review(codex)
+        self.assertEqual(codex.calls[0][1]["env"]["RUST_LOG"], "debug")
+
+    def test_records_the_passed_value_and_the_value_codex_used_separately(self):
+        codex = FakeCodex(log_lines(), json.dumps(REPORT, ensure_ascii=False), diagnostic_lines("low", "low"))
+        self.review(codex)
+        setting = verdicts.load_inputs(self.paths["inputs_path"])["C99"][verdicts.REVIEW_SETTING_KEY]
+        self.assertTrue(setting["생각하는 정도"].startswith("medium"), "스크립트가 넘긴 값")
+        self.assertTrue(setting[r.ACTUAL_EFFORT_KEY].startswith("low ("), "Codex가 실제로 쓴 값")
+
+    def test_says_so_when_codex_left_no_value_and_goes_on(self):
+        result = self.review(FakeCodex(log_lines(), json.dumps(REPORT, ensure_ascii=False)))
+        setting = verdicts.load_inputs(self.paths["inputs_path"])["C99"][verdicts.REVIEW_SETTING_KEY]
+        self.assertTrue(setting[r.ACTUAL_EFFORT_KEY].startswith("기록에 없음"))
+        self.assertEqual(result["최종 판정"], "통과")
+
+    def test_diagnostics_are_not_kept(self):
+        """진단 출력에는 계정 이름이 섞여 나온다. 값만 읽고 원문은 어디에도 두지 않는다."""
+        self.review(FakeCodex(log_lines(), json.dumps(REPORT, ensure_ascii=False), diagnostic_lines("medium")))
+        kept = [self.paths["inputs_path"], self.paths["verdict_path"], *self.paths["log_dir"].iterdir()]
+        for path in kept:
+            with self.subTest(file=path.name):
+                self.assertNotIn("example.invalid", path.read_text(encoding="utf-8"))
 
     def test_caught_run_waits_and_drops_the_review(self):
         log = log_lines("cat " + str(ROOT / "tests" / "expected" / "x.md"))
