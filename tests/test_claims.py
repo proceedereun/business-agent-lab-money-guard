@@ -38,10 +38,11 @@ class OverseasStockClaimsTest(unittest.TestCase):
                     "영상 링크와 시각도, \"사용자가 넣음\"도 없다",
                 )
 
-    def test_no_claim_is_marked_verified_yet(self):
+    def test_state_is_one_of_the_five_verdicts(self):
+        """검증 상태 칸은 스크립트가 최종 판정으로 채운다 (12월 10일). 판정과 같은지는 test_rule_document.py 가 본다."""
         for row in self.rows:
             with self.subTest(claim=row["번호"]):
-                self.assertEqual(row["검증 상태"], "검증 전")
+                self.assertIn(row["검증 상태"], verdicts.VERDICTS)
 
     def test_claims_table_does_not_say_which_claims_are_wrong(self):
         text = (claims.CLAIMS_DIR / claims.OVERSEAS_FILE).read_text(encoding="utf-8")
