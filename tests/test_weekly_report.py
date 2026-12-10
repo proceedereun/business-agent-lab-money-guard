@@ -164,6 +164,24 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertNotIn("[다시 확인]", less)
         self.assertNotIn(report.MARKS_TITLE, less)
 
+    def test_the_things_to_do_match_the_verdict_file_and_the_pending_file_with_nothing_left_out_or_over(self):
+        waiting = [row["번호"] for row in rows() if row["최종 판정"] in (verdicts.WAITING, verdicts.UNKNOWN)]
+        handed = [one for one in pending_items.read() if one["대기 항목"].startswith("세무사 확인 필요")]
+        others = [one for one in pending_items.read() if not one["대기 항목"].startswith("세무사 확인 필요")]
+        lines = numbered(self.text)
+        self.assertEqual([re.search(r"주장 (C\d\d)", line).group(1) for line in lines if "[판정 대기]" in line or "[확인 못 함]" in line], waiting)
+        self.assertEqual([line.split("] ")[1].split(" — ")[0] for line in lines if "[세무사 확인]" in line], [one["인물"] for one in handed])
+        for one, line in zip(handed, [line for line in lines if "[세무사 확인]" in line]):
+            self.assertIn(one["대기 항목"].split(": ", 1)[1], line)
+        self.assertEqual(len([line for line in lines if "[근거 확인]" in line]), 1 if tax.read_basis()[tax.FROM_ARTICLE] else 0)
+        self.assertEqual(len([line for line in lines if "[다시 확인]" in line]), 1 if wanted_marks(rows()) else 0)
+        self.assertEqual(len(lines), len(waiting) + len(handed) + 2)
+        notes = self.text.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
+        for one in others:  # 할 일로 세지 않는 대기 항목도 빠지지 않는다
+            with self.subTest(person=one["인물"]):
+                self.assertEqual(notes.count(f"- {one['인물']}: {one['대기 항목']}"), 1)
+                self.assertNotIn(one["인물"], self.screen)
+
     def test_basis_that_skipped_research_and_review_is_one_item(self):
         lines = [line for line in numbered(self.text) if "연구·검토를 거치지 않은 근거" in line]
         self.assertEqual(len(lines), 1)
