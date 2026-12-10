@@ -1,4 +1,4 @@
-"""wiki/sample-person/ 의 상황 파일을 읽는다: 사례의 거래와 사례에 주어진 환율.
+"""wiki/sample-person/ 의 상황 파일을 읽는다: 사례의 거래와 사례에 주어진 환율, 주택을 취득한 사례의 값.
 
 값을 만들거나 고치지 않는다. 계산도 하지 않는다. 검산용 값 폴더는 읽지 않는다.
 """
@@ -10,6 +10,7 @@ SAMPLE_DIR = Path(__file__).resolve().parent.parent / "wiki" / "sample-person"
 TRADES_FILE = "overseas-stock-trades.md"
 RATES_FILE = "exchange-rates.md"
 SITUATIONS_FILE = "overseas-stock-situations.md"
+HOME_FILE = "home-purchase-situations.md"  # 주택 취득세 사례 L~Q의 상황 글과 사례 L~N의 표
 
 BUY, SELL = "매수", "매도"
 
@@ -65,6 +66,25 @@ def read_situation_people(path=None):
             case, person = line[len("## 사례 "):].split(" — ", 1)
             people[case.strip()] = person.strip()
     return people
+
+
+def read_home_purchases(path=None):
+    """주택을 취득한 사례(L~N)를 표에 적힌 순서대로 돌려준다. 세율과 세액은 이 표에 없다."""
+    purchases = []
+    for row in read_table(path or SAMPLE_DIR / HOME_FILE, "사례"):
+        purchases.append(
+            {
+                "case": row["사례"],
+                "person": row["인물"],
+                "date": row["잔금을 치른 날"],
+                "price": to_decimal(row["취득가액 (원)"]),
+                "area": to_decimal(row["전용면적 (㎡)"]),
+                "region": row["지역"],
+                "how": row["취득 방식"],
+                "homes_after": int(row["취득 뒤 주택 수"]),
+            }
+        )
+    return purchases
 
 
 def read_rates(path=None):

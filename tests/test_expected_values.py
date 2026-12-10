@@ -1,7 +1,8 @@
 """검산용 값 표를 확인한다.
 
 값이 채워진 사례는 값의 모양을 검사한다. 비어 있는 사례는 '건너뜀'으로 나온다.
-양도소득세는 계산 스크립트(scripts/overseas_stock_tax.py)의 결과와 맞춰 본다. 취득세 대조는 순서 7번에서 붙인다.
+양도소득세는 계산 스크립트(scripts/overseas_stock_tax.py)의 결과와 맞춰 본다.
+취득세는 표의 모양만 본다. 계산 스크립트가 아직 없어 견주는 테스트는 '건너뜀'으로 나온다.
 """
 
 import sys
@@ -109,12 +110,56 @@ class OverseasStockExpectedValuesTest(unittest.TestCase):
 
 
 class HomeAcquisitionExpectedValuesTest(unittest.TestCase):
-    def test_values_are_filled_in_by_user(self):
-        rows = ev.read_table("home-acquisition-tax.md")
-        self.assertEqual(len(rows), 3)
-        columns = ["사례 내용 (계산에 넣은 값)", "사용자가 계산한 세액 (원)", ev.LINK_COLUMN]
-        if not all(ev.is_filled(row, columns) for row in rows):
-            self.skipTest("주택 취득세 검산용 값이 아직 비어 있다 (사례는 순서 7번에서 정한다)")
+    """주택 취득세의 검산용 값 표 (사례 L, M, N). 사용자가 2026-12-10에 정한 값이다.
+
+    여기서는 표의 모양만 본다. 값이 맞는지 따지지 않는다 (더하거나 곱해 보지 않는다).
+    """
+
+    def setUp(self):
+        self.rows = ev.read_home()
+
+    def test_table_has_cases_l_m_n(self):
+        self.assertEqual(list(self.rows), ev.HOME_CASES)
+
+    def test_table_has_the_columns_the_user_set(self):
+        self.assertEqual(list(self.rows["L"]), ["사례", "취득가액 (원)", "전용면적 (㎡)", ev.HOME_RATE_COLUMN, *ev.HOME_AMOUNTS[:3], ev.HOME_EXEMPT_COLUMN, ev.HOME_TOTAL_COLUMN, ev.LINK_COLUMN])
+
+    def test_every_case_is_filled_and_reads_as_numbers(self):
+        for case, row in self.rows.items():
+            with self.subTest(case=case):
+                self.assertTrue(ev.home_is_filled(row), f"사례 {case}에 빈 칸이 있다")
+                for column in ["취득가액 (원)", "전용면적 (㎡)", *ev.HOME_AMOUNTS]:
+                    self.assertIsNotNone(ev.to_amount(row[column]), f"사례 {case}의 {column} 칸이 수가 아니다")
+                    self.assertGreaterEqual(ev.to_amount(row[column]), 0)
+                self.assertIsNotNone(ev.to_rate(row[ev.HOME_RATE_COLUMN]), f"사례 {case}의 세율 칸을 읽지 못했다")
+                self.assertIn(row[ev.HOME_EXEMPT_COLUMN], ev.HOME_EXEMPT_VALUES)
+                self.assertTrue(row[ev.LINK_COLUMN].startswith("https://www.law.go.kr/"), f"사례 {case}의 출처가 법제처 주소가 아니다")
+
+    def test_the_file_says_where_the_values_came_from_and_how_the_rate_of_case_m_was_set(self):
+        text = (ev.EXPECTED_DIR / ev.HOME_FILE).read_text(encoding="utf-8")
+        for piece in ["사용자가 2026-12-10에 정한 값", "위택스 계산기로는 아직 확인하지 않았다", "소수점 다섯째 자리를 반올림", "조문은 두 가지로 읽히고", "사용자가 정한 방식"]:
+            with self.subTest(piece=piece):
+                self.assertIn(piece, text)
+
+    def test_script_results_match_expected_values(self):
+        """계산 스크립트가 생기면 세 사례의 네 금액과 비과세 여부를 이 표와 견준다. 아직 스크립트가 없다."""
+        try:
+            import home_acquisition_tax  # noqa: F401
+        except ImportError:
+            self.skipTest("주택 취득세 계산 스크립트(scripts/home_acquisition_tax.py)가 아직 없다. 생기면 이 표와 견준다")
+        self.fail("계산 스크립트가 생겼다. 이 자리를 스크립트 결과와 검산용 값을 견주는 테스트로 바꾼다")
+
+
+class ReadRateTest(unittest.TestCase):
+    """세율 칸의 글자를 수로 읽는 법. 검산용 값이 아닌 임의의 수로 본다."""
+
+    def test_percent_is_read_exactly(self):
+        self.assertEqual(ev.to_rate("2%"), Decimal("0.02"))
+        self.assertEqual(ev.to_rate("2.75%"), Decimal("0.0275"))
+
+    def test_blank_or_text_is_not_a_rate(self):
+        for text in ["", "2", "모름%", "비과세"]:
+            self.assertIsNone(ev.to_rate(text))
 
 
 if __name__ == "__main__":
