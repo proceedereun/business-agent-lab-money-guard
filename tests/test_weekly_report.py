@@ -34,7 +34,36 @@ def rows():
 
 
 def first_screen(text):
-    return text.split("\n" + report.NOTES_TITLE)[0]
+    """첫 화면: 첫 줄부터 첫 번째 작은 제목(표시의 표나 알아 둘 것) 앞까지."""
+    return text.split("\n## ")[0]
+
+
+def marks_table(text):
+    """첫 화면 바로 아래의 표: {표시의 이름: [주장 번호, …]}. 표가 없으면 빈 것."""
+    if report.MARKS_TITLE not in text:
+        return {}
+    part = text.split(report.MARKS_TITLE)[1].split("\n## ")[0]
+    found = {}
+    for line in part.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if line.startswith("|") and len(cells) == 2 and re.search(r"C\d\d", cells[1]):
+            assert cells[0] not in found, "같은 표시가 표에 두 줄이다"
+            found[cells[0]] = cells[1].split(", ")
+    return found
+
+
+def wanted_marks(verdict_rows):
+    """판정 파일에서 테스트가 따로 모은 것: 통과한 주장에 붙은 "다시 확인할 항목" 표시와 그 주장 번호."""
+    wanted = {}
+    for row in verdict_rows:
+        if row["최종 판정"] != verdicts.PASS:
+            continue
+        for mark in row["표시"].split("; "):
+            if "다시 확인할 항목" in mark:
+                numbers = wanted.setdefault(mark.split(":")[0].split(" (")[0].strip(), [])
+                if row["번호"] not in numbers:
+                    numbers.append(row["번호"])
+    return wanted
 
 
 def count_in_first_line(text):
@@ -102,24 +131,45 @@ class WeeklyReportTest(unittest.TestCase):
         more = report.render(verdict_rows=rows() + [extra_row("C99", verdicts.PASS)], today=DAY)
         self.assertEqual(count_in_first_line(more), count_in_first_line(self.text))
 
-    def test_marks_to_check_again_on_passed_claims_are_one_line_per_mark_with_the_numbers(self):
-        wanted = {}
-        for row in rows():
-            if row["최종 판정"] != verdicts.PASS:
-                continue
-            for mark in row["표시"].split("; "):
-                if "다시 확인할 항목" in mark:
-                    wanted.setdefault(mark.split(":")[0].split(" (")[0].strip(), []).append(row["번호"])
+    def test_marks_to_check_again_are_one_item_however_many_marks_there_are(self):
+        wanted = wanted_marks(rows())
+        self.assertGreater(len(wanted), 1, "판정 파일에 표시가 둘 이상 있어야 이 테스트가 뜻이 있다")
+        lines = [line for line in numbered(self.text) if "[다시 확인]" in line]
+        self.assertEqual(len(lines), 1, "표시가 몇 가지든 한 건이다")
+        self.assertRegex(lines[0], rf"^\d+\. \[다시 확인\] 통과한 주장에 붙은 표시 {len(wanted)}가지 \(아래 표\)$")
+        self.assertNotRegex(self.screen, r"C\d\d.*C\d\d", "표시별 주장 번호는 첫 화면이 아니라 아래 표에 둔다")
+
+    def test_the_table_of_marks_sits_right_below_the_first_screen(self):
+        after = self.text[len(self.screen) :].lstrip("\n")
+        self.assertTrue(after.startswith(report.MARKS_TITLE), after[:80])
+        self.assertLess(self.text.index(report.MARKS_TITLE), self.text.index(report.NOTES_TITLE))
+
+    def test_no_mark_and_no_claim_number_is_missing_from_the_table(self):
+        wanted = wanted_marks(rows())
         self.assertTrue(wanted)
-        for kind, numbers in wanted.items():
-            with self.subTest(kind=kind):
-                lines = [line for line in numbered(self.text) if kind in line]
-                self.assertEqual(len(lines), 1, "같은 표시는 한 줄로 묶는다")
-                self.assertEqual(re.findall(r"C\d\d", lines[0]), list(dict.fromkeys(numbers)))
+        self.assertEqual(marks_table(self.text), wanted)
+
+    def test_one_more_kind_of_mark_does_not_change_the_number_of_things_to_do(self):
+        new = {**rows()[0], "번호": "C99", "최종 판정": verdicts.PASS, "표시": "실행 기록: 깨끗함; 다시 확인할 항목: 지어낸 표시 (테스트가 적음)"}
+        kind = next(iter(wanted_marks([new])))
+        more = report.render(verdict_rows=rows() + [new], today=DAY)
+        self.assertEqual(count_in_first_line(more), count_in_first_line(self.text))
+        self.assertIn(f"표시 {len(wanted_marks(rows())) + 1}가지", first_screen(more))
+        self.assertEqual(marks_table(more)[kind], ["C99"])
+
+    def test_without_any_mark_there_is_no_item_and_no_table(self):
+        plain = [{**row, "표시": "실행 기록: 깨끗함"} for row in rows()]
+        less = report.render(verdict_rows=plain, today=DAY)
+        self.assertEqual(count_in_first_line(less), count_in_first_line(self.text) - 1)
+        self.assertNotIn("[다시 확인]", less)
+        self.assertNotIn(report.MARKS_TITLE, less)
 
     def test_basis_that_skipped_research_and_review_is_one_item(self):
         lines = [line for line in numbered(self.text) if "연구·검토를 거치지 않은 근거" in line]
         self.assertEqual(len(lines), 1)
+        self.assertEqual(len(tax.read_basis()[tax.FROM_ARTICLE]), 5)
+        self.assertIn("조문 다섯", lines[0])
+        self.assertNotIn("조문 넷", self.text)
         details = self.text.split(report.DETAILS_TITLE)[1]
         for article in tax.read_basis()[tax.FROM_ARTICLE]:
             with self.subTest(article=article):
