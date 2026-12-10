@@ -5,7 +5,7 @@
 
 "내가 할 일"로 세는 것 (사용자가 정함, 2026-12-10):
   1. 최종 판정이 '판정 대기'나 '확인 못 함'인 주장. 주장 하나가 한 건이다.
-  2. 세무사 확인으로 넘긴 사례. 사례 하나가 한 건이다.
+  2. 세무사 확인으로 넘긴 사례. 사례 하나가 한 건이다. 끝남으로 표시한 것은 세지 않고 "알아 둘 것"에 한 줄로 남긴다.
   3. 연구·검토를 거치지 않은 근거. 조문들과 국세 20% 조문을 한 건으로 묶는다.
   4. "다시 확인할 항목" 표시가 붙은 통과. 표시가 몇 가지든 한 건으로 센다 (사용자가 고쳐 정함, 2026-12-10).
      첫 화면에는 한 줄만 두고, 표시별 주장 번호는 첫 화면 바로 아래의 표에 둔다.
@@ -86,7 +86,7 @@ def to_do(verdict_rows=None, basis=None, pending=None):
                 }
             )
     for one in pending:
-        if one[pending_items.ITEM].startswith(HAND_OFF_START):
+        if one[pending_items.ITEM].startswith(HAND_OFF_START) and not pending_items.is_done(one):
             reason = one[pending_items.ITEM].split(":", 1)[-1].strip()
             items.append(
                 {
@@ -125,10 +125,14 @@ def notes(verdict_rows, basis, pending):
         f"- 규칙 문서에 올라간 주장 {len(basis[tax.FROM_CLAIM])}개: " + ", ".join(basis[tax.FROM_CLAIM]) + ".",
         "- 규칙 문서의 검증 상태: " + basis[tax.STATE_ROW].replace("**", "").split(".")[0] + ".",
     ]
-    others = [one for one in pending if not one[pending_items.ITEM].startswith(HAND_OFF_START)]
+    others = [one for one in pending if not one[pending_items.ITEM].startswith(HAND_OFF_START) and not pending_items.is_done(one)]
     if others:
         lines.append("- 총괄이 금액 없이 답한 것 (할 일로 세지 않았다):")
         lines += [f"  - {one[pending_items.PERSON]}: {one[pending_items.ITEM]}" for one in others]
+    done = [one for one in pending if pending_items.is_done(one)]
+    if done:
+        said = "; ".join(f"{one[pending_items.PERSON]} — {one[pending_items.ITEM]} ({one[pending_items.DONE_DAY]})" for one in done)
+        lines.append(f"- 끝남으로 표시한 대기 항목 {len(done)}건 (할 일로 세지 않았다. 괄호 안은 끝난 날): {said}.")
     not_passed = [row["번호"] for row in verdict_rows if row["최종 판정"] not in (verdicts.PASS, *WAITING) and RECHECK in row["표시"]]
     if not_passed:
         lines.append(f"- 통과가 아닌 주장에 붙은 \"{RECHECK}\" 표시는 할 일로 세지 않았다: " + ", ".join(not_passed) + ".")

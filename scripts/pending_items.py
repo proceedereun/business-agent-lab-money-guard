@@ -7,10 +7,18 @@
 - 가상 인물(wiki/sample-person/ 에 이름이 있는 사람)의 것만 저장소의 파일에 둔다.
 - 그 밖의 사람이나 이름이 없는 질문의 것은 private/ 아래에 둔다. 그 폴더는 커밋되지 않는다.
 - 같은 사람의 같은 항목은 한 번만 적는다. 처음 적힌 날을 남긴다.
-- 끝난 항목을 지우는 방법은 아직 정해지지 않았다. 이 코드는 지우지 않는다.
+- 끝난 항목은 지우지 않고 끝난 날을 적는다 (사용자가 정함, 2026-12-10). 끝난 항목은 주간 보고서의 할 일에서 빠진다.
+- 끝난 항목과 같은 인물의 같은 항목이 다시 와도 새로 쌓지 않는다. 다시 열지는 정해지지 않았다.
+
+쓰는 법: python3 scripts/pending_items.py                              (목록을 본다)
+         python3 scripts/pending_items.py done <인물> [항목 글의 일부] [YYYY-MM-DD]
+         (그 인물의 남아 있는 항목 하나에 끝난 날을 적는다. 날짜를 적지 않으면 오늘.
+          그 인물의 남아 있는 항목이 둘 이상이면 항목 글의 일부를 적어 하나로 좁힌다)
 """
 
 import json
+import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,6 +26,8 @@ PENDING_FILE = ROOT / "wiki" / "reports" / "orchestrator-pending.json"
 PRIVATE_FILE = ROOT / "private" / "orchestrator-pending.json"
 NOTE = "총괄의 판단 스크립트(scripts/orchestrator.py)가 낸 주간 보고서 대기 항목이 쌓이는 파일이다. 쌓으라는 옵션(--keep-pending)을 줄 때만 스크립트가 쓴다. 손으로 고치지 않는다. 가상 인물의 것만 있다."
 DAY, PERSON, CASE, ITEM, ACTION = "날짜", "인물", "사례", "대기 항목", "행동"
+DONE_DAY = "끝난 날"  # 이 칸이 있으면 끝난 항목이다
+USAGE = "쓰는 법: python3 scripts/pending_items.py [done <인물> [항목 글의 일부] [YYYY-MM-DD]]"
 
 
 def read(path=None):
@@ -27,6 +37,12 @@ def read(path=None):
     return json.loads(path.read_text(encoding="utf-8"))["항목"]
 
 
+def _write(kept, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"설명": NOTE, "항목": kept}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+
 def record(items, person, case, action, day, path=None):
     """대기 항목들을 파일에 더한다. 이미 있는 (인물, 항목)은 다시 적지 않는다. 더한 개수를 돌려준다."""
     path = Path(path or PENDING_FILE)
@@ -34,7 +50,54 @@ def record(items, person, case, action, day, path=None):
     known = {(one[PERSON], one[ITEM]) for one in kept}
     new = [{DAY: day.isoformat(), PERSON: person, CASE: case, ITEM: item, ACTION: action} for item in items if (person, item) not in known]
     if new:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        text = json.dumps({"설명": NOTE, "항목": kept + new}, ensure_ascii=False, indent=2)
-        path.write_text(text + "\n", encoding="utf-8")
+        _write(kept + new, path)
     return len(new)
+
+
+def is_done(one):
+    return bool(one.get(DONE_DAY))
+
+
+def mark_done(person, words="", day=None, path=None):
+    """그 인물의 남아 있는 항목 하나에 끝난 날을 적는다. 지우지 않는다. 고친 항목을 돌려준다.
+
+    맞는 항목이 없거나 둘 이상이면 아무것도 고치지 않고 ValueError.
+    """
+    path = Path(path or PENDING_FILE)
+    kept = read(path)
+    matches = [one for one in kept if one[PERSON] == person and not is_done(one) and words in one[ITEM]]
+    if not matches:
+        raise ValueError(f"'{person}'의 남아 있는 항목 가운데 맞는 것이 없다")
+    if len(matches) > 1:
+        raise ValueError(f"'{person}'의 남아 있는 항목이 {len(matches)}개다. 항목 글의 일부를 적어 하나로 좁힌다: " + " / ".join(one[ITEM] for one in matches))
+    matches[0][DONE_DAY] = (day or date.today()).isoformat()
+    _write(kept, path)
+    return matches[0]
+
+
+def main(arguments, path=None, today=None):
+    path = Path(path or PENDING_FILE)
+    if not arguments:
+        for one in read(path):
+            state = f"끝남 ({one[DONE_DAY]})" if is_done(one) else "남아 있음"
+            print(f"[{state}] {one[PERSON]}: {one[ITEM]} (처음 적힌 날 {one[DAY]})")
+        return
+    if arguments[0] != "done" or not 2 <= len(arguments) <= 4:
+        sys.exit(USAGE)
+    rest, day = arguments[1:], today
+    try:
+        day = date.fromisoformat(rest[-1])
+        rest = rest[:-1]
+    except ValueError:
+        pass
+    if not 1 <= len(rest) <= 2:
+        sys.exit(USAGE)
+    try:
+        done = mark_done(rest[0], rest[1] if len(rest) == 2 else "", day, path)
+    except ValueError as problem:
+        sys.exit(f"고치지 않았다. {problem}")
+    print(f"끝남으로 적었다: {done[PERSON]}: {done[ITEM]} (끝난 날 {done[DONE_DAY]})")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

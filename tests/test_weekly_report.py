@@ -166,8 +166,9 @@ class WeeklyReportTest(unittest.TestCase):
 
     def test_the_things_to_do_match_the_verdict_file_and_the_pending_file_with_nothing_left_out_or_over(self):
         waiting = [row["번호"] for row in rows() if row["최종 판정"] in (verdicts.WAITING, verdicts.UNKNOWN)]
-        handed = [one for one in pending_items.read() if one["대기 항목"].startswith("세무사 확인 필요")]
-        others = [one for one in pending_items.read() if not one["대기 항목"].startswith("세무사 확인 필요")]
+        still_open = [one for one in pending_items.read() if not one.get("끝난 날")]
+        handed = [one for one in still_open if one["대기 항목"].startswith("세무사 확인 필요")]
+        others = [one for one in still_open if not one["대기 항목"].startswith("세무사 확인 필요")]
         lines = numbered(self.text)
         self.assertEqual([re.search(r"주장 (C\d\d)", line).group(1) for line in lines if "[판정 대기]" in line or "[확인 못 함]" in line], waiting)
         self.assertEqual([line.split("] ")[1].split(" — ")[0] for line in lines if "[세무사 확인]" in line], [one["인물"] for one in handed])
@@ -181,6 +182,32 @@ class WeeklyReportTest(unittest.TestCase):
             with self.subTest(person=one["인물"]):
                 self.assertEqual(notes.count(f"- {one['인물']}: {one['대기 항목']}"), 1)
                 self.assertNotIn(one["인물"], self.screen)
+
+    def test_an_item_marked_done_leaves_the_things_to_do_and_stays_as_one_line_in_the_notes(self):
+        pending = [dict(one) for one in pending_items.read()]
+        done = next(one for one in pending if one["인물"] == "오세린")
+        done["끝난 날"] = "2026-12-12"
+        less = report.render(pending=pending, today=DAY)
+        self.assertEqual(count_in_first_line(less), count_in_first_line(self.text) - 1)
+        self.assertNotIn("오세린", first_screen(less))
+        self.assertIn("윤태경", first_screen(less))
+        notes = less.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
+        lines = [line for line in notes.splitlines() if "오세린" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("끝남", lines[0])
+        self.assertIn("2026-12-12", lines[0])
+        self.assertNotIn("오세린", less.split(report.DETAILS_TITLE)[1])
+
+    def test_done_items_of_every_kind_share_one_line_in_the_notes(self):
+        pending = [{**one, "끝난 날": "2026-12-12"} for one in pending_items.read()]
+        less = report.render(pending=pending, today=DAY)
+        notes = less.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
+        lines = [line for line in notes.splitlines() if "끝남" in line]
+        self.assertEqual(len(lines), 1, "끝난 항목은 한 줄로 남긴다")
+        for one in pending:
+            self.assertIn(one["인물"], lines[0])
+        self.assertNotIn("총괄이 금액 없이 답한 것", notes)
+        self.assertNotIn("[세무사 확인]", less)
 
     def test_basis_that_skipped_research_and_review_is_one_item(self):
         lines = [line for line in numbered(self.text) if "연구·검토를 거치지 않은 근거" in line]
@@ -300,6 +327,70 @@ class PendingItemsTest(unittest.TestCase):
     def test_nothing_is_kept_when_the_script_gives_no_item(self):
         self.run_script(self.seen(**{"판단이 필요한 것": [], "거래 파일의 사례": "A", "인물": "김하늘", "매도의 결제일": ["2026-09-15"]}))
         self.assertEqual(pending_items.read(self.repo_file), [])
+
+    def fill(self):
+        self.run_script(self.seen())
+        self.run_script(self.seen(**{"인물": "윤태경", "판단이 필요한 것": ["주식 보상"]}))
+        self.run_script(self.seen(**{"판단이 필요한 것": ["명의"]}))
+
+    def done(self, *arguments):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            pending_items.main(["done", *arguments], path=self.repo_file, today=date(2026, 12, 12))
+        return out.getvalue()
+
+    def test_marking_an_item_done_writes_the_day_and_deletes_nothing(self):
+        self.fill()
+        said = self.done("윤태경")
+        kept = pending_items.read(self.repo_file)
+        self.assertEqual(len(kept), 3)
+        self.assertEqual([one.get("끝난 날") for one in kept], [None, "2026-12-12", None])
+        self.assertIn("윤태경", said)
+        self.assertEqual(kept[1]["날짜"], "2026-12-10")  # 처음 적힌 날은 그대로다
+
+    def test_the_day_can_be_given(self):
+        self.fill()
+        self.done("윤태경", "2026-12-11")
+        self.assertEqual(pending_items.read(self.repo_file)[1]["끝난 날"], "2026-12-11")
+
+    def test_a_person_with_two_open_items_needs_words_of_the_item(self):
+        self.fill()
+        with self.assertRaises(SystemExit):
+            self.done("오세린")
+        self.assertFalse(any(one.get("끝난 날") for one in pending_items.read(self.repo_file)))
+        self.done("오세린", "명의")
+        kept = pending_items.read(self.repo_file)
+        self.assertEqual([one["대기 항목"] for one in kept if one.get("끝난 날")], ["세무사 확인 필요: 명의"])
+
+    def test_nothing_changes_when_no_open_item_matches(self):
+        self.fill()
+        before = self.repo_file.read_text(encoding="utf-8")
+        for arguments in (["표본에 없는 사람"], ["오세린", "없는 글"], []):
+            with self.subTest(arguments=arguments), self.assertRaises(SystemExit):
+                self.done(*arguments)
+        self.done("윤태경")
+        with self.assertRaises(SystemExit):  # 이미 끝난 것을 또 끝낼 수 없다
+            self.done("윤태경", "2026-12-20")
+        self.assertEqual(pending_items.read(self.repo_file)[1]["끝난 날"], "2026-12-12")
+        self.assertNotEqual(before, self.repo_file.read_text(encoding="utf-8"))
+
+    def test_an_item_marked_done_is_not_kept_again(self):
+        self.fill()
+        self.done("윤태경")
+        self.run_script(self.seen(**{"인물": "윤태경", "판단이 필요한 것": ["주식 보상"]}))
+        kept = pending_items.read(self.repo_file)
+        self.assertEqual(len(kept), 3)
+        self.assertEqual(kept[1]["끝난 날"], "2026-12-12")
+
+    def test_listing_shows_which_items_are_open_and_which_are_done(self):
+        self.fill()
+        self.done("윤태경")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            pending_items.main([], path=self.repo_file)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len([line for line in lines if "끝남" in line]), 1)
+        self.assertEqual(len([line for line in lines if "남아 있음" in line]), 2)
 
     def test_everyone_in_the_repository_file_is_a_sample_person(self):
         people = set(sample_person.read_situation_people().values()) | {trade["person"] for trade in sample_person.read_trades()}
