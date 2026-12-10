@@ -30,6 +30,7 @@ from pathlib import Path
 
 import citations
 import claims
+import taxes
 import verdicts
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -79,8 +80,8 @@ PROMPT = """너는 검토자다. 세금에 관한 주장 하나와, 먼저 조�
 전제: {premise}.
 
 - 이 전제에서 주장이 법과 같으면 통과다.
-- 예외(예: 다른 세율이 적용되는 주식)가 있으면 판정은 그대로 두고 "예외" 칸에 적는다.
-- 주장이 말하는 대상이 전제 밖이면(예: 국내 주식, 국내 상장 ETF) 그 대상의 법으로 판정하고 "대상" 칸에 "전제 밖"이라고 적는다. 전제 밖이라는 까닭만으로 탈락시키지 않는다.
+- 예외(예: {exception_example})가 있으면 판정은 그대로 두고 "예외" 칸에 적는다.
+- 주장이 말하는 대상이 전제 밖이면(예: {outside_examples}) 그 대상의 법으로 판정하고 "대상" 칸에 "전제 밖"이라고 적는다. 전제 밖이라는 까닭만으로 탈락시키지 않는다.
 - 전제 안의 주장이 범위를 넘겨 전제 밖의 일까지 맞다고 분명히 말하면 탈락이다.
 - 주장이 대상을 좁혀 말하지 않았으면 그 주장이 가리키는 가장 흔한 경우에 맞는지로 판정하고, 맞지 않는 경우는 "예외" 칸에 적는다. 그렇게 했으면 "판정한 경우" 칸에 어느 경우로 보았는지 적는다.
 - 주장의 일부가 법에 없는 숫자나 사실이면 법으로 확인되는 부분만으로 판정하고, 그 부분은 "법에 없는 부분" 칸에 적는다.
@@ -145,12 +146,17 @@ JSON은 하나만 낸다. JSON 밖의 풀이에는 중괄호를 쓰지 않는다
 """
 
 
-def build_prompt(claim, research):
-    """Codex에게 줄 글. 주장 글과 연구 에이전트의 판정·조문·주소만 들어간다."""
+def build_prompt(claim, research, tax=taxes.OVERSEAS):
+    """Codex에게 줄 글. 주장 글, 그 세금의 전제, 연구 에이전트의 판정·조문·주소만 들어간다.
+
+    세금에 따라 달라지는 것은 전제 문장과 예시 둘뿐이다 (사용자가 승인, 2026-12-10).
+    """
     prompt = PROMPT.format(
         number=claim["번호"],
         claim=claim["주장"],
-        premise=verdicts.PREMISE,
+        premise=tax.premise,
+        exception_example=tax.exception_example,
+        outside_examples=tax.outside_examples,
         verdict=research.get("판정", ""),
         article=research.get("근거 조문", ""),
         url=research.get("원문 주소", ""),
@@ -235,13 +241,13 @@ def run_codex(prompt, runner=subprocess.run):
 
 
 def review(claim, today, stamp=None, runner=subprocess.run, fetch=citations.fetch,
-           inputs_path=None, verdict_path=None, log_dir=None, numbers=None):  # fmt: skip
+           inputs_path=None, verdict_path=None, log_dir=None, numbers=None, tax=taxes.OVERSEAS):  # fmt: skip
     """주장 하나를 Codex에게 검토시키고, 결과를 입력 파일에 적고, 판정 파일을 다시 쓴다."""
     number = claim["번호"]
-    research = verdicts.load_inputs(inputs_path).get(number, {}).get("연구")
+    research = verdicts.load_inputs(inputs_path, tax).get(number, {}).get("연구")
     if not research:
         raise ValueError(f"{number}: 연구 판정이 아직 없다. 연구를 먼저 한다.")
-    log, answer, diagnostics = run_codex(build_prompt(claim, research), runner=runner)
+    log, answer, diagnostics = run_codex(build_prompt(claim, research, tax), runner=runner)
 
     log_dir = log_dir or LOG_DIR
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -250,7 +256,7 @@ def review(claim, today, stamp=None, runner=subprocess.run, fetch=citations.fetc
     (log_dir / f"{number}-{stamp}.answer.txt").write_text(answer, encoding="utf-8")
 
     log_result, _ = scan_log(log)
-    inputs = verdicts.load_inputs(inputs_path)
+    inputs = verdicts.load_inputs(inputs_path, tax)
     entry = inputs.setdefault(number, {})
     entry["실행 기록"] = log_result
     entry[verdicts.REVIEW_SETTING_KEY] = {
@@ -268,15 +274,18 @@ def review(claim, today, stamp=None, runner=subprocess.run, fetch=citations.fetc
             entry["검토 인용"] = citations.check_report(report, today, fetch=fetch)
         except ValueError as error:
             entry["검토"] = {"번호": number, "판정": "", "읽지 못한 까닭": str(error)}
-    verdicts.save_inputs(inputs, inputs_path)
-    verdicts.write_verdict_file(inputs_path, verdict_path, numbers)
-    return {"번호": number, "실행 기록": log_result, "최종 판정": verdicts.decide(entry)[0]}
+    verdicts.save_inputs(inputs, inputs_path, tax)
+    verdicts.write_verdict_file(inputs_path, verdict_path, numbers, tax)
+    return {"번호": number, "실행 기록": log_result, "최종 판정": verdicts.decide(entry, tax=tax)[0]}
 
 
 if __name__ == "__main__":
     wanted = sys.argv[1:]
     if not wanted:
         sys.exit("쓰는 법: python3 scripts/codex_review.py C01 [C02 …]")
-    for one in claims.claim_texts():
-        if one["번호"] in wanted:
-            print(review(one, date.today().isoformat()))
+    for wanted_number in wanted:
+        try:
+            its_tax, one = claims.find(wanted_number)
+        except ValueError as error:
+            sys.exit(str(error))
+        print(review(one, date.today().isoformat(), tax=its_tax))

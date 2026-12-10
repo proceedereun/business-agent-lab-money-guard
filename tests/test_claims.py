@@ -12,6 +12,7 @@ LOG_CHECK_SCRIPT = "codex_review.py"  # 실행 기록 검사의 금지 글자 �
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import claims  # noqa: E402
+import taxes  # noqa: E402
 import verdicts  # noqa: E402
 
 SOURCE = re.compile(r"\[영상 \d+ \d+:\d\d\]\(https://www\.youtube\.com/watch\?v=[\w-]+&t=\d+s\)")
@@ -68,7 +69,11 @@ class ClaimTextsForAgentsTest(unittest.TestCase):
         for text, row in zip(self.texts, self.rows):
             with self.subTest(claim=row["번호"]):
                 request = claims.request_text(text)
-                self.assertEqual(request, f"번호: {row['번호']}\n주장: {row['주장']}")
+                self.assertEqual(
+                    request,
+                    f"번호: {row['번호']}\n주장: {row['주장']}\n전제: {taxes.OVERSEAS.premise}.\n"
+                    f"예외의 예: {taxes.OVERSEAS.exception_example}\n전제 밖의 예: {taxes.OVERSEAS.outside_examples}",
+                )
                 for leak in ["http", "영상", "불분명", "사용자가 넣음", "검증 전"]:
                     if leak not in row["주장"]:
                         self.assertNotIn(leak, request)
@@ -79,9 +84,10 @@ class ClaimTextsForAgentsTest(unittest.TestCase):
         script = str(ROOT / "scripts" / "claims.py")
         printed = subprocess.run([sys.executable, script], capture_output=True, text=True, check=True).stdout
         lines = [line for line in printed.splitlines() if line]
-        self.assertEqual(len(lines), 2 * len(self.rows))
+        every = sum(len(claims.claim_texts(tax.claims_file.name)) for tax in taxes.TAXES if tax.claims_file.exists())
+        self.assertEqual(len(lines), 5 * every)
         for line in lines:
-            self.assertRegex(line, r"^(번호: C\d+|주장: .+)$")
+            self.assertRegex(line, r"^(번호: C\d+|주장: .+|전제: .+|예외의 예: .+|전제 밖의 예: .+)$")
         self.assertNotIn("youtube", printed)
         one = subprocess.run([sys.executable, script, "C03"], capture_output=True, text=True, check=True).stdout
         self.assertEqual(one.strip(), claims.request_text(self.texts[2]))

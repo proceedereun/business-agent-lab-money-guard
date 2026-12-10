@@ -7,9 +7,12 @@
 전제 밖의 대상, 대상을 좁히지 않은 주장, '지난 기준'과 '탈락'이 갈릴 때, 법에 없는 부분,
 서로 다른 조문의 개정 표시, 막는 조문이 없다는 것이 근거인 통과.
 
-- 입력: wiki/claims/overseas-stock-capital-gains-verdict-inputs.json
+- 입력: wiki/claims/<세금>-verdict-inputs.json
   (연구·검토 에이전트가 낸 판정, 인용 확인 결과, 실행 기록 검사 결과)
-- 출력: wiki/claims/overseas-stock-capital-gains-verdicts.md (사람이 읽는 표)
+- 출력: wiki/claims/<세금>-verdicts.md (사람이 읽는 표)
+
+세금마다 따로 두는 것은 전제 문장과 전제 밖의 예시, 파일의 자리뿐이다 (taxes.py, 사용자가 승인 2026-12-10).
+판정 규칙과 문턱은 세금에 따라 달라지지 않는다. tax 를 주지 않으면 해외주식 양도소득세다.
 
 판정 파일은 손으로 고치지 않는다. 입력을 고치고 `python3 scripts/verdicts.py` 로 다시 쓴다.
 사용자가 정해 둔 답은 이 코드가 읽지 않는다.
@@ -23,6 +26,7 @@ from urllib.parse import urlsplit
 
 import claims
 import overseas_stock_tax
+import taxes
 
 PASS, FAIL, PAST, WAITING, UNKNOWN = "통과", "탈락", "지난 기준", "판정 대기", "확인 못 함"
 VERDICTS = (PASS, FAIL, PAST, WAITING, UNKNOWN)
@@ -72,7 +76,8 @@ USER_KEY = "사용자가 정함"
 REVIEW_SETTING_KEY = "검토 설정"  # Codex를 부를 때 쓴 설정. 지난 25개는 "적지 않음"이다
 
 # 판정의 전제 (사용자가 정함, 2026-12-08). 연구·검토 에이전트 둘 다에게 같은 문장을 준다.
-PREMISE = "국내에 사는 개인이 해외 시장에 상장된 일반 주식을 2026년에 판 경우"
+# 세금마다 전제가 따로 있다 (taxes.py). 이 이름은 해외주식 양도소득세의 전제다.
+PREMISE = taxes.OVERSEAS.premise
 
 OFFICIAL_SITES = ("law.go.kr", "nts.go.kr")
 LAW_SITE = "law.go.kr"  # 인용하는 문장과 원문 주소는 법제처의 조문 페이지에서만 낸다
@@ -87,15 +92,22 @@ MARK_REVISION_UNKNOWN = "개정 표시 확인 못 함: 다시 확인할 항목"
 MARK_OLD_SHAPE = "옛 양식의 판정 (전제와 개정 표시가 없던 때): 다시 돌려야 함"
 # 12월 9일에 사용자가 정한 여섯 가지의 표시. 모두 주간 보고서의 다시 확인할 항목이다.
 RECHECK = ": 다시 확인할 항목"
-MARK_OUT_OF_PREMISE = "전제 밖: 그 대상의 법으로 판정함. 통과해도 해외주식 규칙 문서에 올리지 않음"
+OUT_OF_PREMISE_START = "전제 밖: 그 대상의 법으로 판정함."
+
+
+def out_of_premise_mark(tax=taxes.OVERSEAS):
+    return f"{OUT_OF_PREMISE_START} 통과해도 {tax.rule_name} 규칙 문서에 올리지 않음"
+
+
+MARK_OUT_OF_PREMISE = out_of_premise_mark()  # 해외주식 양도소득세의 표시
 MARK_COMMON_CASE = "대상을 좁히지 않은 주장: 가장 흔한 경우로 판정함"
 MARK_MAYBE_PAST = "지난 기준일 수 있음"
 MARK_NOT_IN_LAW = "법에 없음 (규칙 문서에 올리지 않음)"
 MARK_DIFFERENT_ARTICLES = "서로 다른 조문 인용: 개정 표시를 견주지 않음"
 MARK_NOTHING_FORBIDS = "없다는 것이 근거: 직접 말하는 문장이 아니라 막는 조문이 없다는 것이 근거임"
 
-VERDICT_FILE = claims.CLAIMS_DIR / "overseas-stock-capital-gains-verdicts.md"
-INPUT_FILE = claims.CLAIMS_DIR / "overseas-stock-capital-gains-verdict-inputs.json"
+VERDICT_FILE = taxes.OVERSEAS.verdict_file
+INPUT_FILE = taxes.OVERSEAS.input_file
 
 
 def is_official_url(url):
@@ -151,9 +163,9 @@ def first_article(text):
     return (law, found.group(1), found.group(2) or "") if law else None
 
 
-def period_end_day():
-    """규칙 문서의 적용 기간이 끝나는 날. 값은 그 문서의 머리 표에만 적혀 있다."""
-    return overseas_stock_tax.read_period()[1]
+def period_end_day(tax=taxes.OVERSEAS):
+    """그 세금의 규칙 문서의 적용 기간이 끝나는 날. 값은 그 문서의 머리 표에만 적혀 있다."""
+    return overseas_stock_tax.read_period(tax.rules_file)[1]
 
 
 def read_date(text):
@@ -239,7 +251,7 @@ def _says_none(text):
     return re.match(NO_AMENDMENT + r"(\s|[.,;:(]|$)", text) is not None
 
 
-def judgement_marks(entry, final):
+def judgement_marks(entry, final, tax=taxes.OVERSEAS):
     """12월 9일에 더한 칸(대상, 판정한 경우, 근거의 종류, 법에 없는 부분)에서 나오는 표시.
 
     연구와 검토가 적은 것을 보고, 지난 판정처럼 칸이 없으면 사용자가 정해 준 것을 본다.
@@ -261,7 +273,7 @@ def judgement_marks(entry, final):
             if text != quiet and side not in hit:
                 marks.append(f"'{field}' 칸을 읽지 못함 ({side})" + RECHECK)
 
-    one_of("대상", IN_PREMISE, OUT_OF_PREMISE, MARK_OUT_OF_PREMISE)
+    one_of("대상", IN_PREMISE, OUT_OF_PREMISE, out_of_premise_mark(tax))
     one_of("판정한 경우", AS_CLAIMED, COMMON_CASE, MARK_COMMON_CASE, starts=True)
     # "없다는 것이 근거"는 통과에만 붙인다 (사용자가 정함: 통과로 두고 표시를 붙인다).
     one_of("근거의 종류", DIRECT_SENTENCE, NOTHING_FORBIDS, MARK_NOTHING_FORBIDS if final == PASS else "")
@@ -274,14 +286,15 @@ def judgement_marks(entry, final):
 
 
 def goes_to_rule_document(final, marks):
-    """해외주식 규칙 문서에 올릴 수 있는 주장인지. 통과했어도 전제 밖의 주장은 올리지 않는다."""
-    return final == PASS and not any(mark.startswith(MARK_OUT_OF_PREMISE) for mark in marks)
+    """규칙 문서에 올릴 수 있는 주장인지. 통과했어도 전제 밖의 주장은 올리지 않는다."""
+    return final == PASS and not any(mark.startswith(OUT_OF_PREMISE_START) for mark in marks)
 
 
-def decide(entry, period_end=None):
+def decide(entry, period_end=None, tax=taxes.OVERSEAS):
     """주장 하나의 입력으로 (최종 판정, 표시 목록)을 정한다.
 
-    period_end 는 규칙 문서의 적용 기간이 끝나는 날이다. 주지 않으면 규칙 문서에서 읽는다.
+    period_end 는 규칙 문서의 적용 기간이 끝나는 날이다. 주지 않으면 그 세금의 규칙 문서에서 읽는다.
+    세금에 따라 달라지는 것은 그 날짜를 읽는 문서와 "전제 밖" 표시에 적는 규칙 문서의 이름뿐이다.
     """
     research, review, log = entry.get("연구"), entry.get("검토"), entry.get("실행 기록")
     if log == LOG_CAUGHT:
@@ -305,7 +318,7 @@ def decide(entry, period_end=None):
         side, report = sides[0] if research_verdict == PAST else sides[1]
         until = (report.get("언제까지 맞았는지") or "").strip()
         marks.append(f"{MARK_MAYBE_PAST}: {until or '언제까지인지 적지 않음'}{'까지' if until else ''} ({side})" + RECHECK)
-        return FAIL, marks + judgement_marks(entry, FAIL)
+        return FAIL, marks + judgement_marks(entry, FAIL, tax)
     if research_verdict != review_verdict:
         return WAITING, marks + ["연구와 검토의 판정이 다름"]
 
@@ -314,7 +327,7 @@ def decide(entry, period_end=None):
             until = (report.get("언제까지 맞았는지") or "").strip()
             marks.append(f"지난 기준: {until}까지 ({side})" if until else f"지난 기준: 언제까지인지 적지 않음 ({side})")
     if research_verdict != PASS:
-        return research_verdict, marks + judgement_marks(entry, research_verdict)
+        return research_verdict, marks + judgement_marks(entry, research_verdict, tax)
 
     # 통과: (ㄱ) 2026년 거래에 적용되는 법과 (ㄴ) 그 시행일이 양쪽에서 확인돼야 한다.
     missing = []
@@ -330,7 +343,7 @@ def decide(entry, period_end=None):
 
     # 시행일은 양쪽 모두 적용 기간이 끝나는 날보다 앞이어야 한다. 서로 달라도 통과는 막지 않는다.
     # (법제처는 법 전체의 판마다 시행일을 따로 보여 줘서 같은 조문도 연 페이지에 따라 날짜가 다르다.)
-    period_end = period_end or period_end_day()
+    period_end = period_end or period_end_day(tax)
     late = [f"{side}: 조문의 시행일이 적용 기간이 끝나는 날({period_end.isoformat()})보다 앞이 아님"
             for side, report in sides if read_date(report["조문의 시행일"]) >= period_end]  # fmt: skip
     if late:
@@ -357,7 +370,7 @@ def decide(entry, period_end=None):
         marks.append(MARK_AMENDMENT_DIFFERS)
     elif amendments[0] != NO_AMENDMENT:
         marks.append("시행 예정 개정 있음: " + amendments[0])
-    return PASS, marks + judgement_marks(entry, PASS)
+    return PASS, marks + judgement_marks(entry, PASS, tax)
 
 
 def _exceptions(research, review):
@@ -377,9 +390,9 @@ def _amendments(research, review):
     return " / ".join(f"{side}: {text}" for side, text in [("연구", ours), ("검토", theirs)] if text)
 
 
-def make_row(number, entry):
+def make_row(number, entry, tax=taxes.OVERSEAS):
     """판정 파일의 한 줄. 조문, 주소, 문장은 연구 에이전트가 낸 것을 적는다."""
-    final, marks = decide(entry)
+    final, marks = decide(entry, tax=tax)
     research, review = entry.get("연구") or {}, entry.get("검토") or {}
     citation = entry.get("연구 인용") or {}
     return {
@@ -403,14 +416,14 @@ def _cell(value):
     return " ".join(str(value).split()).replace("|", "&#124;")
 
 
-HEAD = """# 판정 — 해외주식 양도소득세
+HEAD_TEMPLATE = """# 판정 — {name}
 
-`wiki/claims/overseas-stock-capital-gains.md`의 주장마다 연구 판정, 검토 판정, 최종 판정을 적는다.
+`wiki/claims/{key}.md`의 주장마다 연구 판정, 검토 판정, 최종 판정을 적는다.
 이 파일은 `scripts/verdicts.py`가 쓴다. 손으로 고치지 않는다.
 
 - 판정은 다섯 가지다: 통과, 탈락, 지난 기준, 판정 대기, 확인 못 함.
-- 판정의 전제: """ + PREMISE + """. 이 전제에서 맞으면 통과이고, 예외가 있으면 판정은 그대로 두고 예외 칸에 적는다. 전제 안의 주장이 범위를 넘겨 전제 밖의 일까지 맞다고 분명히 말하면 탈락이다.
-- 주장이 말하는 대상이 전제 밖이면(국내 주식, 국내 상장 ETF 등) 그 대상의 법으로 판정하고 "전제 밖" 표시를 붙인다. 전제 밖 주장은 통과해도 해외주식 규칙 문서에 올리지 않는다.
+- 판정의 전제: {premise}. 이 전제에서 맞으면 통과이고, 예외가 있으면 판정은 그대로 두고 예외 칸에 적는다. 전제 안의 주장이 범위를 넘겨 전제 밖의 일까지 맞다고 분명히 말하면 탈락이다.
+- 주장이 말하는 대상이 전제 밖이면({outside_examples} 등) 그 대상의 법으로 판정하고 "전제 밖" 표시를 붙인다. 전제 밖 주장은 통과해도 {rule_name} 규칙 문서에 올리지 않는다.
 - 주장이 대상을 좁혀 말하지 않았으면 그 주장이 가리키는 가장 흔한 경우에 맞는지로 판정하고, 맞지 않는 경우는 예외 칸에 적는다.
 - 연구와 검토가 '지난 기준'과 '탈락'으로 갈리면 최종 판정은 '탈락'이고 "지난 기준일 수 있음"과 그 날짜를 표시한다.
 - 주장의 일부가 법에 없는 숫자나 사실이면 법으로 확인되는 부분만으로 판정하고 나머지는 "법에 없음"으로 적는다. 법에 없는 부분은 규칙 문서에 올리지 않는다.
@@ -427,28 +440,36 @@ HEAD = """# 판정 — 해외주식 양도소득세
 """
 
 
-def render(inputs, numbers=None):
+def head(tax=taxes.OVERSEAS):
+    """판정 파일의 머리글. 세금에 따라 달라지는 것은 이름, 주장 표의 자리, 전제 문장, 전제 밖의 예시다."""
+    return HEAD_TEMPLATE.format(name=tax.name, key=tax.key, premise=tax.premise, outside_examples=tax.outside_examples, rule_name=tax.rule_name)
+
+
+HEAD = head()  # 해외주식 양도소득세의 머리글
+
+
+def render(inputs, numbers=None, tax=taxes.OVERSEAS):
     """입력에서 판정 파일의 글 전체를 만든다."""
     if numbers is None:
-        numbers = [row["번호"] for row in claims.read_claims()]
+        numbers = [row["번호"] for row in claims.read_claims(tax.claims_file.name)]
     lines = ["| " + " | ".join(COLUMNS) + " |", "|" + " --- |" * len(COLUMNS)]
     for number in numbers:
-        row = make_row(number, inputs.get(number, {}))
+        row = make_row(number, inputs.get(number, {}), tax)
         lines.append("| " + " | ".join(_cell(row[column]) for column in COLUMNS) + " |")
-    counts = count_finals(inputs, numbers)
+    counts = count_finals(inputs, numbers, tax)
     tail = ["", "## 최종 판정별 개수", "", ", ".join(f"{verdict} {counts[verdict]}" for verdict in VERDICTS)]
     if no_pass_warning(counts):
         tail += ["", no_pass_warning(counts)]
-    return HEAD + "\n".join(lines + tail) + "\n"
+    return head(tax) + "\n".join(lines + tail) + "\n"
 
 
-def count_finals(inputs, numbers=None):
+def count_finals(inputs, numbers=None, tax=taxes.OVERSEAS):
     """최종 판정별 개수. 다섯 판정이 모두 들어 있고, 없는 판정은 0이다."""
     if numbers is None:
-        numbers = [row["번호"] for row in claims.read_claims()]
+        numbers = [row["번호"] for row in claims.read_claims(tax.claims_file.name)]
     counts = {verdict: 0 for verdict in VERDICTS}
     for number in numbers:
-        counts[decide(inputs.get(number, {}))[0]] += 1
+        counts[decide(inputs.get(number, {}), tax=tax)[0]] += 1
     return counts
 
 
@@ -459,13 +480,13 @@ def no_pass_warning(counts):
     return ""
 
 
-def load_inputs(path=None):
-    path = path or INPUT_FILE
+def load_inputs(path=None, tax=taxes.OVERSEAS):
+    path = path or tax.input_file
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def save_inputs(inputs, path=None):
-    path = path or INPUT_FILE
+def save_inputs(inputs, path=None, tax=taxes.OVERSEAS):
+    path = path or tax.input_file
     path.write_text(json.dumps(inputs, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -479,16 +500,19 @@ def record(number, key, value, path=None):
     return inputs
 
 
-def write_verdict_file(inputs_path=None, verdict_path=None, numbers=None):
-    (verdict_path or VERDICT_FILE).write_text(render(load_inputs(inputs_path), numbers), encoding="utf-8")
+def write_verdict_file(inputs_path=None, verdict_path=None, numbers=None, tax=taxes.OVERSEAS):
+    (verdict_path or tax.verdict_file).write_text(render(load_inputs(inputs_path, tax), numbers, tax), encoding="utf-8")
 
 
 if __name__ == "__main__":
     import sys
 
-    write_verdict_file()
-    print(f"판정 파일을 다시 썼다: {VERDICT_FILE.name}")
-    totals = count_finals(load_inputs())
-    print("최종 판정별 개수: " + ", ".join(f"{verdict} {totals[verdict]}" for verdict in VERDICTS))
-    if no_pass_warning(totals):
-        print(no_pass_warning(totals), file=sys.stderr)
+    for one_tax in taxes.TAXES:
+        if not one_tax.claims_file.exists():
+            continue
+        write_verdict_file(tax=one_tax)
+        print(f"판정 파일을 다시 썼다: {one_tax.verdict_file.name}")
+        totals = count_finals(load_inputs(tax=one_tax), tax=one_tax)
+        print("최종 판정별 개수: " + ", ".join(f"{verdict} {totals[verdict]}" for verdict in VERDICTS))
+        if no_pass_warning(totals):
+            print(no_pass_warning(totals), file=sys.stderr)

@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import taxes  # noqa: E402
 import verdicts  # noqa: E402
 
 AGENTS = ROOT / ".claude" / "agents"
@@ -40,11 +41,15 @@ class ResearcherAgentTest(unittest.TestCase):
         for verdict in ["통과", "탈락", "지난 기준", "확인 못 함"]:
             self.assertIn(f"`{verdict}`", self.body)
 
-    def test_judges_under_the_premise_the_user_set(self):
-        """전제는 사용자가 정했다 (2026-12-08). 검토 에이전트에게 주는 글과 같은 문장이다."""
-        self.assertIn(verdicts.PREMISE, self.body)
-        for words in ["전제 밖", "예외"]:
-            self.assertIn(words, self.body)
+    def test_takes_the_premise_from_the_request_not_from_the_definition(self):
+        """전제는 세금마다 다르다 (사용자가 정함, 2026-12-10). 정의에는 어느 세금의 전제도 적어 두지 않는다."""
+        for tax in taxes.TAXES:
+            with self.subTest(tax=tax.key):
+                self.assertNotIn(tax.premise, self.body)
+                self.assertNotIn(tax.outside_examples, self.body)
+        for words in ['받은 글의 "전제:" 줄', '"예외의 예:" 줄', '"전제 밖의 예:" 줄', "전제 밖", "예외", "그 줄이 없으면 판정하지 않고 '확인 못 함'"]:
+            with self.subTest(words=words):
+                self.assertIn(words, self.body)
 
     def test_says_the_rules_the_user_set_on_december_9(self):
         for words in ["그 대상의 법으로 판정", "가장 흔한 경우", "법에 없는 숫자나 사실", "막는 조문이 없", "맨 앞에 적는다"]:

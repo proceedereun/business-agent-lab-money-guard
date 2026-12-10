@@ -3,10 +3,10 @@
 tests/expected/ 는 읽지 않는다. 어느 주장이 틀렸는지는 이 코드가 알지 못한다.
 """
 
-from pathlib import Path
+import taxes
 
-CLAIMS_DIR = Path(__file__).resolve().parent.parent / "wiki" / "claims"
-OVERSEAS_FILE = "overseas-stock-capital-gains.md"
+CLAIMS_DIR = taxes.CLAIMS_DIR
+OVERSEAS_FILE = taxes.OVERSEAS.claims_file.name
 
 
 def read_claims(file_name=OVERSEAS_FILE):
@@ -31,15 +31,30 @@ def claim_texts(file_name=OVERSEAS_FILE):
     return [{"번호": row["번호"], "주장": row["주장"]} for row in read_claims(file_name)]
 
 
-def request_text(claim):
-    """에이전트에게 건넬 글. 번호와 주장 글만 들어 있다."""
-    return f"번호: {claim['번호']}\n주장: {claim['주장']}"
+def find(number):
+    """주장 번호가 어느 세금의 주장 표에 있는지 찾아 (세금, {번호, 주장})을 돌려준다. 없으면 ValueError."""
+    for tax in taxes.TAXES:
+        if tax.claims_file.exists():
+            for claim in claim_texts(tax.claims_file.name):
+                if claim["번호"] == number:
+                    return tax, claim
+    raise ValueError("주장 표에 없는 주장이다: " + number)
+
+
+def request_text(claim, tax=taxes.OVERSEAS):
+    """연구 에이전트에게 건넬 글. 번호, 주장 글, 그 세금의 판정 전제만 들어 있다."""
+    return (
+        f"번호: {claim['번호']}\n주장: {claim['주장']}\n전제: {tax.premise}.\n"
+        f"예외의 예: {tax.exception_example}\n전제 밖의 예: {tax.outside_examples}"
+    )
 
 
 if __name__ == "__main__":
     import sys
 
     wanted = sys.argv[1:]
-    for claim in claim_texts():
-        if not wanted or claim["번호"] in wanted:
-            print(request_text(claim) + "\n")
+    for one_tax in taxes.TAXES:
+        if one_tax.claims_file.exists():
+            for claim in claim_texts(one_tax.claims_file.name):
+                if not wanted or claim["번호"] in wanted:
+                    print(request_text(claim, one_tax) + "\n")
