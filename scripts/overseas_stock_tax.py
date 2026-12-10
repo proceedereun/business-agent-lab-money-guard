@@ -59,7 +59,7 @@ NEEDS = {
     GAIN: [
         (FROM_METHOD, 10),  # 어느 해의 세금인지는 매도의 결제일로
         (FROM_METHOD, 3), (FROM_METHOD, 11), (FROM_METHOD, 12),  # 선입선출과 그 묶음
-        (FROM_ARTICLE, "소득세법 시행령 제162조 제5항"),
+        (FROM_CLAIM, "C27"),  # 취득시기가 분명하지 않으면 먼저 취득한 것을 먼저 양도
         (FROM_ARTICLE, "소득세법 시행령 제178조의5 제1항"), (FROM_METHOD, 4),  # 원화 환산
         (FROM_METHOD, 1),  # 원 미만 버림
         (FROM_METHOD, 2), (FROM_METHOD, 13),  # 일부만 팔린 매수분
@@ -69,9 +69,9 @@ NEEDS = {
     TAX_BASE: [
         (FROM_CLAIM, "C02"), (FROM_CLAIM, "C03"), (FROM_METHOD, 8),  # 기본공제
         (FROM_METHOD, 9),  # 0보다 작으면 0
-        (FROM_ARTICLE, "국고금 관리법 제47조 제2항"),  # 1원 미만 버림
+        (FROM_CLAIM, "C29"),  # 과세표준의 1원 미만 버림
     ],
-    COMPUTED_TAX: [(FROM_CLAIM, "C04"), (FROM_METHOD, 5)],  # 세율, 끝수 처리 없음
+    COMPUTED_TAX: [(FROM_CLAIM, "C31"), (FROM_CLAIM, "C04"), (FROM_METHOD, 5)],  # 세율, 끝수 처리 없음
     PAYABLE_TAX: [(FROM_ARTICLE, "국고금 관리법 제47조 제1항"), (FROM_METHOD, 6)],  # 10원 미만 버림
 }  # fmt: skip
 

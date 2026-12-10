@@ -71,6 +71,7 @@
   - 국고금 관리법 제47조 제2항 (조문의 시행일: 2026. 1. 2.) https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1031453575
   - 국고금 관리법 제47조 제1항 (조문의 시행일: 2026. 1. 2.) https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1031453575
 - 국세 20%의 조문은 따로 주장으로 만들어 돌린 적이 없다. 지금 산출세액의 근거로 붙는 주장과 그 근거 조문 칸:
+  - 주장 C31: 소득세법 제104조 제1항 제12호 나목, 소득세법 제94조 제1항 제3호 다목 https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1026638199
   - 주장 C04: 지방세법 제103조의3 제1항 제12호 나목 (국세 20%는 소득세법 제104조 제1항 제12호 나목) https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=지방세법&lsClsCd=L&joNo=010303&mode=11
 - 함께 알아 둘 것: 사용자가 정한 방식 가운데 법으로 확인하지 않은 것은 방식 11, 12, 13이다.
 

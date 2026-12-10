@@ -74,7 +74,7 @@ class MissingRuleTest(Base):
     def test_no_amounts_when_a_needed_rule_is_not_in_the_document(self):
         missing = {
             "검증을 통과한 주장 하나": "| C03 |",
-            "조문 하나": "| 국세의 과세표준은 1원 미만을 버린다.",
+            "조문 하나": "| 국고금의 수입은 10원 미만을 버린다.",
             "정한 방식 하나": "6. 납부할 세액은",
             "법으로 확인하지 않은 방식 하나": "12. 같은 날에",
         }
