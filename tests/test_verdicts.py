@@ -443,6 +443,22 @@ class UserRulesOfDecember9Test(unittest.TestCase):
         self.assertTrue(any("지어낸 날수" in mark for mark in marks))
         self.assertIn("규칙 문서에 올리지 않음", v.MARK_NOT_IN_LAW)
 
+    def test_none_with_a_note_is_still_none(self):
+        """"없음. 다만 …"처럼 없음이라고 답하고 말을 덧붙인 것은 표시로 붙이지 않는다 (12월 10일)."""
+        for text in ["없음. 다만 지어낸 낱말은 조문에 없고 법은 다른 말로 쓴다.", "없음.", "없음 (지어낸 덧붙임)", "없음, 덧붙임"]:
+            with self.subTest(text=text):
+                case = entry()
+                case["연구"]["법에 없는 부분"] = text
+                final, marks = v.decide(case)
+                self.assertEqual(final, "통과")
+                self.assertFalse([mark for mark in marks if mark.startswith(v.MARK_NOT_IN_LAW)], marks)
+                self.assertFalse([mark for mark in marks if "읽지 못함" in mark], marks)
+
+    def test_text_that_only_begins_like_none_is_still_written_down(self):
+        case = entry()
+        case["검토"]["법에 없는 부분"] = "없음직한 지어낸 날수"
+        self.assert_recheck(v.decide(case)[1], v.MARK_NOT_IN_LAW)
+
     # 5. 서로 다른 조문의 개정 표시
     def test_revision_marks_of_different_articles_are_not_compared(self):
         case = entry()
@@ -633,6 +649,24 @@ class VerdictFileTest(unittest.TestCase):
         case["연구"]["예외"] = "지어낸 예외 하나"
         row = [line for line in v.render({"C01": case}, numbers=["C01"]).splitlines() if line.startswith("| C01")][0]
         self.assertIn("| 연구: 지어낸 예외 하나 / 검토: 없음 |", row)
+
+    def test_upcoming_amendment_of_the_review_side_is_shown(self):
+        """검토가 적은 시행 예정 개정도 판정 파일에 보인다. 연구와 같으면 한 번만 적는다 (12월 10일)."""
+        case = entry()
+        case["연구"]["시행 예정 개정"] = "확인 못 함"
+        case["검토"]["시행 예정 개정"] = "2027-01-01 " + URL
+        row = [line for line in v.render({"C01": case}, numbers=["C01"]).splitlines() if line.startswith("| C01")][0]
+        self.assertIn("| 연구: 확인 못 함 / 검토: 2027-01-01 " + URL + " |", row)
+        self.assertEqual(v.decide(case)[0], "통과")
+        self.assertIn(v.MARK_AMENDMENT_UNKNOWN, v.decide(case)[1])
+
+    def test_upcoming_amendment_without_a_review_is_shown_as_before(self):
+        case = entry()
+        case["연구"]["시행 예정 개정"] = "2027-01-01 " + URL
+        del case["검토"], case["검토 인용"]
+        row = [line for line in v.render({"C01": case}, numbers=["C01"]).splitlines() if line.startswith("| C01")][0]
+        self.assertIn("| 2027-01-01 " + URL + " |", row)
+        self.assertNotIn("검토:", row)
 
     def test_file_says_the_premise(self):
         self.assertIn(v.PREMISE, self.text)

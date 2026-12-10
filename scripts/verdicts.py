@@ -234,6 +234,11 @@ def _who(sides, entry):
     return " (" + ", ".join(names) + ")"
 
 
+def _says_none(text):
+    """'없음'이라고 답했는지. "없음. 다만 …"처럼 없음이라고 답하고 말을 덧붙인 것도 없음으로 읽는다."""
+    return re.match(NO_AMENDMENT + r"(\s|[.,;:(]|$)", text) is not None
+
+
 def judgement_marks(entry, final):
     """12월 9일에 더한 칸(대상, 판정한 경우, 근거의 종류, 법에 없는 부분)에서 나오는 표시.
 
@@ -263,7 +268,7 @@ def judgement_marks(entry, final):
     for side, text in said["법에 없는 부분"]:
         if text == "":
             marks.append(f"'법에 없는 부분' 칸을 읽지 못함 ({side})" + RECHECK)
-        elif text != NO_AMENDMENT:
+        elif not _says_none(text):
             marks.append(f"{MARK_NOT_IN_LAW}: {text} ({side})" + RECHECK)
     return marks
 
@@ -364,6 +369,14 @@ def _exceptions(research, review):
     return " / ".join(f"{side}: {text}" for side, text in written)
 
 
+def _amendments(research, review):
+    """시행 예정 개정 칸: 검토가 연구와 다르게 적었으면 둘 다 보여 준다. 판정과 표시는 바꾸지 않는다."""
+    ours, theirs = [text.strip() if isinstance(text, str) else "" for text in (research.get("시행 예정 개정", ""), review.get("시행 예정 개정", ""))]
+    if not theirs or ours == theirs:
+        return ours
+    return " / ".join(f"{side}: {text}" for side, text in [("연구", ours), ("검토", theirs)] if text)
+
+
 def make_row(number, entry):
     """판정 파일의 한 줄. 조문, 주소, 문장은 연구 에이전트가 낸 것을 적는다."""
     final, marks = decide(entry)
@@ -380,7 +393,7 @@ def make_row(number, entry):
         "조문의 시행일": research.get("조문의 시행일", ""),
         "개정 표시": research.get("개정 표시", ""),
         "원문을 확인한 날": citation.get("확인한 날", "") if citation.get("결과") == CITED else "",
-        "시행 예정 개정": research.get("시행 예정 개정", ""),
+        "시행 예정 개정": _amendments(research, review),
         "예외": _exceptions(research, review),
         "표시": "; ".join(marks),
     }
@@ -407,7 +420,7 @@ HEAD = """# 판정 — 해외주식 양도소득세
 - 연구 판정과 검토 판정은 인용 확인을 거친 뒤의 판정이다. 인용한 문장이 원문 주소의 페이지에 없으면 '확인 못 함'이다. 인용은 법제처(law.go.kr)의 조문 페이지에서만 받는다. PDF와 국세청 자료는 인용 근거로 받지 않는다.
 - 조문의 시행일은 양쪽 모두 규칙 문서의 적용 기간이 끝나는 날보다 앞이어야 한다. 서로 달라도 통과는 막지 않고 "시행일 표시 다름" 표시를 붙인다. 법제처는 법 전체의 판마다 시행일을 따로 보여 줘서 같은 조문도 연 페이지에 따라 날짜가 다르기 때문이다.
 - 조문 끝의 개정 표시가 연구와 검토에서 다르면 '판정 대기'다. 한쪽이라도 적지 못했으면 통과시키되 표시를 붙인다. 개정 표시는 양쪽이 같은 조문을 인용했을 때만 견준다. 근거 조문 칸의 맨 앞에 적은 조문이 서로 다르면 판정 대기로 보내지 않고 "서로 다른 조문 인용" 표시만 붙인다.
-- 조문, 주소, 문장, 시행일, 개정 표시는 연구 에이전트가 낸 것이다. 검토 에이전트가 낸 것은 입력 파일에 있다. 예외 칸에는 양쪽이 적은 것을 함께 적는다.
+- 조문, 주소, 문장, 시행일, 개정 표시는 연구 에이전트가 낸 것이다. 검토 에이전트가 낸 것은 입력 파일에 있다. 예외 칸에는 양쪽이 적은 것을 함께 적는다. 시행 예정 개정 칸에는 검토가 연구와 다르게 적었으면 둘 다 적는다.
 - "옛 양식의 판정"이라는 표시가 붙은 줄은 전제와 개정 표시를 묻기 전에 받은 판정이다. 다시 돌리기 전에는 '판정 대기'다.
 - 최종 판정이 '통과'가 아닌 주장으로는 규칙을 만들지 않는다.
 
