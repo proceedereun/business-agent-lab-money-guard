@@ -181,8 +181,19 @@ class HeadStateTest(unittest.TestCase):
         said = re.search(r"주장은 (\d+)개", self.state)
         self.assertTrue(said)
         self.assertEqual(int(said.group(1)), len(self.basis["주장"]))
-        for piece in ["연구·검토를 거치지 않은", "조문 넷", "사용자가 정한 방식", "법으로 확인하지 않"]:
+        for piece in ["연구·검토를 거치지 않은", "사용자가 정한 방식", "법으로 확인하지 않"]:
             self.assertIn(piece, self.state)
+
+    def test_state_says_the_real_number_of_articles_and_names_each_of_them(self):
+        articles = self.basis["조문"]
+        words = {4: "넷", 5: "다섯", 6: "여섯"}
+        said = re.findall(r"조문 (하나|둘|셋|넷|다섯|여섯|일곱|\d+개)", self.state)
+        self.assertTrue(said)
+        self.assertEqual(set(said), {words[len(articles)]}, "검증 상태 글의 조문 수가 「법이 정한 것」의 조문 수와 다르다")
+        for name in articles:
+            for number in re.findall(r"제\d+조(?:의\d+)?", name):
+                with self.subTest(name=name):
+                    self.assertIn(number, self.state)
 
 
 if __name__ == "__main__":
