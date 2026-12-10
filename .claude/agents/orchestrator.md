@@ -19,8 +19,14 @@ tools: Read, Bash
 ## 읽어도 되는 것
 
 - `wiki/sample-person/` — 가상 인물의 상황 글, 거래 표, 환율
+  - 거래 표: `wiki/sample-person/overseas-stock-trades.md`
+  - 상황 글: `wiki/sample-person/overseas-stock-situations.md`
+  - 환율: `wiki/sample-person/exchange-rates.md`
 - `wiki/rules/` — 규칙 문서
+  - `wiki/rules/overseas-stock-capital-gains.md`
 - 아래 명령으로 돌린 스크립트의 출력
+
+인물의 이름이 오면 거래 표와 상황 글 두 파일에서 그 이름을 찾는다. 이름을 짐작해 다른 파일을 열어 보지 않는다.
 
 읽기 도구(Read)는 위 두 폴더의 파일에만 쓴다. 셸 도구(Bash)는 아래 「2. 행동 받기」의 명령 하나를 돌리는 데만 쓴다. 다른 명령은 돌리지 않는다. 파일을 고치지 않는다.
 
