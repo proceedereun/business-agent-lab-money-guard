@@ -8,6 +8,10 @@
 - 사례가 쓰는 계산 단계마다 근거(검증을 통과해 올라간 주장이나 사용자가 정한 방식)가 규칙 문서에
   있어야 한다. 하나라도 없으면 어느 사례의 금액도 내지 않는다.
 - 금액 옆에 근거와 법제처 링크, 근거의 갈래를 붙인다.
+- 주장은 「검증을 통과한 규칙」에서 먼저 찾고, 없으면 「저장소 밖 교차 확인 (사용자가 정함)」의 표에서 찾는다.
+  그 표의 주장은 연구·검토를 통과하지 않았고 사용자가 예외로 정한 것이다. 어느 주장이 그 표에 있는지는
+  규칙 문서가 정한다. 그 갈래에 기댄 금액에는 표시를 붙인다. 확인한 판의 시행일이 취득일보다 뒤이면
+  표시를 하나 더 붙인다. 날짜는 규칙 문서의 표에서 읽는다.
 - 계산하는 범위는 개인이 주택 한 채를 매매로 취득했고 취득한 뒤 그 세대의 주택이 한 채인 경우다.
   범위 밖(증여, 상속, 한 채 더)은 계산하지 않고 '세무사 확인 필요'로 넘긴다.
 
@@ -27,6 +31,14 @@ RULES_FILE = taxes.HOME.rules_file
 Locked, MissingRule = common.Locked, common.MissingRule
 VERIFIED, USER = common.VERIFIED, common.USER
 FROM_CLAIM, FROM_METHOD = common.FROM_CLAIM, common.FROM_METHOD
+OUTSIDE = "저장소 밖 교차 확인 (사용자가 정함)"  # 근거의 갈래. 연구·검토를 통과한 규칙과 섞지 않는다
+OUTSIDE_SECTION = "## 저장소 밖 교차 확인 (사용자가 정함)"
+OUTSIDE_COLUMNS = ["교차 확인한 주장", "규칙 글", "확인한 조문과 판", "견줄 시행일", "연구 판정", "검토 판정", "최종 판정", "판정 파일의 표시", "법제처 주소"]
+OUTSIDE_MARK = "저장소 밖 교차 확인에 기댄 금액"
+LATE_MARK = "취득일보다 뒤에 시행된 판으로 확인함"
+OUTSIDE_NOTE = "연구·검토를 통과하지 않았다. 사용자가 저장소 밖에서 교차 확인해 예외로 정한 주장"
+NOTICES = ["감면을 반영하지 않는다", "농어촌특별세 비과세는 전용면적만 보고 판단했고 부수 토지의 면적 한도는 보지 않았다"]
+LEANS_ON = {"취득세 (원)": ["취득세율"], "지방교육세 (원)": ["취득세율"], "합계 (원)": ["취득세율", "취득세 (원)", "지방교육세 (원)", "농어촌특별세 (원)"]}  # 앞 금액에 기대는 금액
 
 RATE, ACQUISITION, EDUCATION, RURAL, TOTAL = "취득세율", "취득세 (원)", "지방교육세 (원)", "농어촌특별세 (원)", "합계 (원)"
 EXEMPT = "농어촌특별세 비과세"
@@ -137,17 +149,49 @@ def needs_of(result, price):
     }
 
 
+def read_outside(rules_file=None):
+    """규칙 문서의 저장소 밖 교차 확인 표를 {주장 번호: 줄} 로 읽는다. 표가 없으면 빈 것이다."""
+    rows = sample_person.read_table(rules_file or RULES_FILE, OUTSIDE_COLUMNS[0])
+    return {row[OUTSIDE_COLUMNS[0]]: row for row in rows}
+
+
+def find_basis(where, key, basis, outside):
+    """근거 하나를 찾는다. 주장은 「검증을 통과한 규칙」이 먼저이고, 없으면 저장소 밖 교차 확인의 표다."""
+    row = outside.get(key) if where == FROM_CLAIM and key not in basis[FROM_CLAIM] else None
+    if row is None:
+        return common.find_basis(where, key, basis)
+    day = row["견줄 시행일"]
+    date.fromisoformat(day)  # 날짜가 아니면 ValueError
+    note = f"{row['확인한 조문과 판']} (연구 판정 {row['연구 판정']}, 검토 판정 {row['검토 판정']}, 최종 판정 {row['최종 판정']})"
+    return {"갈래": OUTSIDE, "근거": f"주장 {key}", "설명": note, "링크": row["법제처 주소"], "주장": key, "견줄 시행일": day}
+
+
+def marks_of(bases, bought):
+    """금액 하나의 근거에서 나오는 표시. 저장소 밖 교차 확인에 기댔는지, 확인한 판이 취득일보다 뒤에 시행됐는지."""
+    leaned = [found for found in bases if found["갈래"] == OUTSIDE]
+    marks = [OUTSIDE_MARK + ": " + ", ".join(found["주장"] for found in leaned)] if leaned else []
+    for found in leaned:
+        if date.fromisoformat(found["견줄 시행일"]) > date.fromisoformat(bought):
+            marks.append(f"{LATE_MARK}: {found['주장']} (확인한 판의 시행일 {found['견줄 시행일']}, 취득일 {bought})")
+    return marks
+
+
 def answer_cases(purchases=None, rules_file=None):
-    """사례마다 금액과 근거. 잠겨 있거나 근거가 하나라도 빠졌으면 어느 금액도 돌려주지 않는다."""
+    """사례마다 금액과 근거, 표시. 잠겨 있거나 근거가 하나라도 빠졌으면 어느 금액도 돌려주지 않는다."""
     purchases = sample_person.read_home_purchases() if purchases is None else purchases
     basis = common.read_basis(rules_file or RULES_FILE)
     common.ensure_open(basis)
-    prices = {purchase["case"]: purchase["price"] for purchase in purchases}
+    outside = read_outside(rules_file)
+    bought = {purchase["case"]: purchase for purchase in purchases}
     answers = {}
     for case, result in compute_cases(purchases, rules_file).items():
         amounts = {}
-        for column, needs in needs_of(result, prices[case]).items():
-            amounts[column] = {"값": result[column], "근거": [common.find_basis(where, key, basis) for where, key in needs]}
+        for column, needs in needs_of(result, bought[case]["price"]).items():
+            bases = [find_basis(where, key, basis, outside) for where, key in needs]
+            amounts[column] = {"값": result[column], "근거": bases, "표시": marks_of(bases, bought[case]["date"])}
+        for column, earlier in LEANS_ON.items():  # 앞 금액에 기댄 금액은 그 금액의 표시도 함께 진다
+            for one in earlier:
+                amounts[column]["표시"] += [mark for mark in amounts[one]["표시"] if mark not in amounts[column]["표시"]]
         answers[case] = {"인물": result["인물"], EXEMPT: result[EXEMPT], "금액": amounts}
     return answers
 
@@ -166,6 +210,8 @@ def render_answer(case, answer):
         for found in one["근거"]:
             link = f" {found['링크']}" if found["링크"] else ""
             lines.append(f"    [{found['갈래']}] {found['근거']}: {found['설명']}{link}")
+        for mark in one["표시"]:
+            lines.append(f"    표시: {mark}")
     return "\n".join(lines)
 
 
@@ -187,6 +233,9 @@ def main(wanted=None, rules_file=None, purchases=None):
     print("금액 아래의 줄은 그 금액에서 쓰인 근거다. 대괄호 안은 근거의 갈래다:")
     for kind in (VERIFIED, USER):
         print(f"  [{kind}] {common.KIND_NOTES[kind]}")
+    print(f"  [{OUTSIDE}] {OUTSIDE_NOTE}")
+    for notice in NOTICES:
+        print(f"알림: {notice}")
     for case in sorted(answers):
         if not wanted or case in wanted:
             print()

@@ -145,13 +145,9 @@ class HomeAcquisitionExpectedValuesTest(unittest.TestCase):
     def test_script_results_match_expected_values(self):
         """세 사례의 세율, 네 금액, 비과세 여부가 스크립트 결과와 같은지 본다.
 
-        스크립트는 규칙 문서에 근거가 모두 이어져 있을 때만 금액을 낸다. 이어지지 않았으면 견줄 금액이
-        없으므로 '건너뜀'으로 나오고, 까닭을 적는다. 견주려고 규칙이나 값을 고치지 않는다.
+        스크립트는 규칙 문서에 근거가 모두 이어져 있을 때만 금액을 낸다. 금액을 내지 않으면 이 테스트는 실패한다.
         """
-        try:
-            answers = home_acquisition_tax.answer_cases()
-        except (home_acquisition_tax.Locked, home_acquisition_tax.MissingRule) as reason:
-            self.skipTest(f"주택 취득세 계산 스크립트가 금액을 내지 않는다: {reason}")
+        answers = home_acquisition_tax.answer_cases()
         for case in ev.HOME_CASES:
             row, amounts = self.rows[case], answers[case]["금액"]
             with self.subTest(case=case, column=ev.HOME_RATE_COLUMN):
