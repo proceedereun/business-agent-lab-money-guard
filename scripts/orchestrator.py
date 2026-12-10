@@ -17,6 +17,8 @@
 
 쓰는 법: python3 scripts/orchestrator.py '<관찰을 적은 JSON>'
          (JSON 자리에 - 를 적으면 표준 입력에서 읽는다)
+         python3 scripts/orchestrator.py --keep-pending '<관찰을 적은 JSON>'
+         (이 옵션을 줄 때만 대기 항목을 파일에 쌓는다. 돌리기만 해서는 어떤 파일도 바뀌지 않는다)
 """
 
 import json
@@ -52,6 +54,9 @@ ALLOWED = {
 }
 FIELDS = [ASKS_ADVICE, INCOME, ASSET, JUDGMENT, SALE_DAYS, CASE, PERSON]
 
+# 이 옵션을 줄 때만 대기 항목을 파일에 쌓는다 (사용자가 정함, 2026-12-10). 총괄의 정의 파일에 있는 명령에는 이 옵션이 없다
+KEEP_OPTION = "--keep-pending"
+USAGE = f"쓰는 법: python3 scripts/orchestrator.py [{KEEP_OPTION}] '<관찰을 적은 JSON>'"
 ANSWER_START = "=== 답에 옮길 글: 여기부터 ==="
 ANSWER_END = "=== 답에 옮길 글: 여기까지 ==="
 NOT_VERIFIED = "[검증 전]"
@@ -346,15 +351,18 @@ def keep_pending(seen, result, pending_file=None, private_file=None, today=None)
 
 
 def main(arguments, pending_file=None, private_file=None, today=None):
-    if len(arguments) != 1:
-        sys.exit("쓰는 법: python3 scripts/orchestrator.py '<관찰을 적은 JSON>'")
-    text = sys.stdin.read() if arguments[0] == "-" else arguments[0]
+    options = [one for one in arguments if one.startswith("--")]
+    rest = [one for one in arguments if not one.startswith("--")]
+    if len(rest) != 1 or any(one != KEEP_OPTION for one in options):
+        sys.exit(USAGE)
+    text = sys.stdin.read() if rest[0] == "-" else rest[0]
     try:
         seen = json.loads(text)
         result = decide(seen)
     except ValueError as problem:
         sys.exit(f"관찰을 읽지 못했다. 답을 만들지 않았다. {problem}")
-    keep_pending(seen, result, pending_file, private_file, today)
+    if options:
+        keep_pending(seen, result, pending_file, private_file, today)
     print("스크립트가 고른 행동:")
     for number, (action, reason) in enumerate(result["행동"], start=1):
         print(f"  {number}. {action}  <- {reason}")

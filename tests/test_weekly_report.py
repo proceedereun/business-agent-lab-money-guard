@@ -205,7 +205,7 @@ class WeeklyReportTest(unittest.TestCase):
 
 
 class PendingItemsTest(unittest.TestCase):
-    """판단 스크립트가 낸 "주간 보고서 대기 항목"이 파일에 쌓인다. 가상 인물의 것만 저장소에 둔다."""
+    """판단 스크립트가 낸 "주간 보고서 대기 항목"은 쌓으라는 옵션을 줄 때만 파일에 쌓인다. 가상 인물의 것만 저장소에 둔다."""
 
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -213,9 +213,48 @@ class PendingItemsTest(unittest.TestCase):
         self.repo_file = Path(self.folder.name) / "repo.json"
         self.private_file = Path(self.folder.name) / "private" / "private.json"
 
-    def run_script(self, seen):
+    def run_script(self, seen, keep=True, option_first=True):
+        arguments = [json.dumps(seen, ensure_ascii=False)]
+        if keep:
+            arguments.insert(0 if option_first else 1, o.KEEP_OPTION)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            o.main(arguments, pending_file=self.repo_file, private_file=self.private_file, today=DAY)
+        return out.getvalue()
+
+    def test_just_running_the_script_keeps_nothing(self):
+        said = self.run_script(self.seen(), keep=False)
+        self.run_script(self.seen(**{"인물": "표본에 없는 사람"}), keep=False)
+        self.assertFalse(self.repo_file.exists())
+        self.assertFalse(self.private_file.exists())
+        self.assertIn("주간 보고서 대기 항목: 세무사 확인 필요: 증여", said)  # 답에 붙일 줄은 그대로 낸다
+
+    def test_the_command_in_the_definition_of_the_orchestrator_keeps_nothing(self):
+        text = (ROOT / ".claude" / "agents" / "orchestrator.md").read_text(encoding="utf-8")
+        commands = re.findall(r"^python3 scripts/orchestrator\.py (.+)$", text, flags=re.MULTILINE)
+        self.assertEqual(len(commands), 1)
+        self.assertNotIn(o.KEEP_OPTION, text)
+        self.assertTrue(commands[0].startswith("'{") and commands[0].endswith("}'"), "정의 파일의 명령은 관찰 하나만 넘긴다")
+
+    def test_the_answer_is_the_same_with_and_without_the_option(self):
+        self.assertEqual(self.run_script(self.seen(), keep=False), self.run_script(self.seen()))
+
+    def test_the_option_may_come_before_or_after_the_observations(self):
+        self.run_script(self.seen(), option_first=False)
+        self.assertEqual(len(pending_items.read(self.repo_file)), 1)
+
+    def test_the_same_item_of_the_same_person_is_kept_once_even_on_another_day_or_with_another_case(self):
+        self.run_script(self.seen())
         with redirect_stdout(io.StringIO()):
-            o.main([json.dumps(seen, ensure_ascii=False)], pending_file=self.repo_file, private_file=self.private_file, today=DAY)
+            o.main([o.KEEP_OPTION, json.dumps(self.seen(**{"소득의 종류": "모름"}), ensure_ascii=False)], pending_file=self.repo_file, private_file=self.private_file, today=date(2026, 12, 17))
+        kept = pending_items.read(self.repo_file)
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(kept[0]["날짜"], "2026-12-10")  # 처음 적힌 날을 남긴다
+
+    def test_an_option_the_script_does_not_know_stops_it(self):
+        with self.assertRaises(SystemExit):
+            o.main(["--모르는-옵션", json.dumps(self.seen(), ensure_ascii=False)], pending_file=self.repo_file, private_file=self.private_file, today=DAY)
+        self.assertFalse(self.repo_file.exists())
 
     def seen(self, **changes):
         made = {"사고팔라는 권유를 구하는가": "아니오", "소득의 종류": "양도", "자산의 종류": "해외 시장에 상장된 주식", "판단이 필요한 것": ["증여"], "매도의 결제일": [], "거래 파일의 사례": "", "인물": "오세린"}

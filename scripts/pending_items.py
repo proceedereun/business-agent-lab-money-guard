@@ -1,6 +1,7 @@
 """총괄의 대기 항목이 쌓이는 자리.
 
-판단 스크립트(orchestrator.py)가 명령으로 돌 때 낸 "주간 보고서 대기 항목"을 파일에 적어 둔다.
+판단 스크립트(orchestrator.py)가 낸 "주간 보고서 대기 항목"을 파일에 적어 둔다.
+판단 스크립트를 돌리기만 해서는 쌓이지 않는다. 쌓으라는 옵션(--keep-pending)을 줄 때만 쌓는다 (사용자가 정함, 2026-12-10).
 주간 보고서를 쓰는 스크립트(weekly_report.py)가 이 파일을 읽는다.
 
 - 가상 인물(wiki/sample-person/ 에 이름이 있는 사람)의 것만 저장소의 파일에 둔다.
@@ -15,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PENDING_FILE = ROOT / "wiki" / "reports" / "orchestrator-pending.json"
 PRIVATE_FILE = ROOT / "private" / "orchestrator-pending.json"
-NOTE = "총괄의 판단 스크립트(scripts/orchestrator.py)가 낸 주간 보고서 대기 항목이 쌓이는 파일이다. 스크립트가 쓴다. 손으로 고치지 않는다. 가상 인물의 것만 있다."
+NOTE = "총괄의 판단 스크립트(scripts/orchestrator.py)가 낸 주간 보고서 대기 항목이 쌓이는 파일이다. 쌓으라는 옵션(--keep-pending)을 줄 때만 스크립트가 쓴다. 손으로 고치지 않는다. 가상 인물의 것만 있다."
 DAY, PERSON, CASE, ITEM, ACTION = "날짜", "인물", "사례", "대기 항목", "행동"
 
 
