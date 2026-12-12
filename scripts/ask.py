@@ -9,6 +9,8 @@ API 키를 쓰지 않는다. 키가 환경에 있어도 Claude Code에 넘기지
   허락 목록만으로는 읽기만 하는 명령(grep 등)이 거절되지 않았다 (2026-12-12의 네 번째 실행). 그래서 기계로 막는다.
 - 이 명령으로 부르면 대기 항목이 저절로 쌓인다. 총괄은 정의 파일의 명령대로 옵션 없이 판단 스크립트를
   돌리고, 판단 스크립트가 이 명령이 넣어 둔 환경 값을 보고 쌓는다. 사람이 관찰을 다시 넘기지 않는다.
+- 물을 때마다 물은 날짜, 질문, 판단 스크립트가 고른 행동을 커밋되지 않는 자리(private/ask-log.jsonl)에 한 줄 남긴다.
+  답의 글은 남기지 않는다 (사용자가 정함, 2026-12-12).
 - 답은 Claude Code가 낸 글 그대로다. 이 코드는 답을 고치거나 만들지 않는다.
 
 쓰는 법: scripts/ask.sh "김하늘의 2026년 해외주식 양도소득세는 얼마야?"
@@ -19,6 +21,8 @@ import os
 import shlex
 import subprocess
 import sys
+import tempfile
+from datetime import date
 from pathlib import Path
 
 import orchestrator
@@ -26,6 +30,8 @@ import orchestrator
 ROOT = Path(__file__).resolve().parent.parent
 AGENT = "orchestrator"
 GUARD = ROOT / "scripts" / "ask_guard.py"
+ASK_LOG = ROOT / "private" / "ask-log.jsonl"  # 커밋되지 않는다 (.gitignore 의 private/)
+ANSWERED, NO_ANSWER = "나왔다", "답 없음"
 ALLOWED_TOOLS = ["Read", "Bash(python3 scripts/orchestrator.py:*)"]
 TIMEOUT_SECONDS = 600
 # Claude Code에 넘기지 않는 환경 값: 키와 토큰, 그리고 다른 Claude Code 실행 안에서 불렸을 때 딸려 오는 값
@@ -51,19 +57,38 @@ def build_env(environ=None):
     return made
 
 
-def ask(question, runner=subprocess.run, environ=None):
+def keep_log(question, actions_file, answered, today=None):
+    """물은 날짜, 질문, 판단 스크립트가 고른 행동을 한 줄 남긴다. 답의 글은 남기지 않는다."""
+    lines = [json.loads(line) for line in Path(actions_file).read_text(encoding="utf-8").splitlines() if line.strip()]
+    one = {"날짜": (today or date.today()).isoformat(), "질문": question, "행동": lines[-1]["행동"] if lines else [], "판단 스크립트를 돌린 횟수": len(lines), "답": ANSWERED if answered else NO_ANSWER}
+    ASK_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(ASK_LOG, "a", encoding="utf-8") as kept:
+        kept.write(json.dumps(one, ensure_ascii=False) + "\n")
+
+
+def ask(question, runner=subprocess.run, environ=None, today=None):
     """질문 하나를 총괄에게 넘기고 답의 글을 돌려준다. 안 되면 까닭을 말하고 끝난다."""
     if not question.strip():
         sys.exit(USAGE)
-    try:
-        done = runner(build_command(question), cwd=str(ROOT), env=build_env(environ), capture_output=True, text=True, timeout=TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
-    except FileNotFoundError:
-        sys.exit("claude 명령을 찾지 못했다. Claude Code가 깔려 있고 로그인되어 있어야 한다. 답을 만들지 않았다.")
-    except subprocess.TimeoutExpired:
-        sys.exit(f"{TIMEOUT_SECONDS}초 안에 끝나지 않았다. 답을 만들지 않았다.")
-    if done.returncode != 0 or not done.stdout.strip():
-        sys.exit(f"총괄을 부르지 못했다 (끝난 값 {done.returncode}). 답을 만들지 않았다.\n{done.stderr.strip() or done.stdout.strip()}")
-    return done.stdout
+    with tempfile.TemporaryDirectory() as folder:
+        actions_file = Path(folder) / "actions.jsonl"  # 판단 스크립트가 고른 행동을 적는 자리. 끝나면 지운다
+        actions_file.touch()
+        env = build_env(environ)
+        env[orchestrator.ACTIONS_ENV] = str(actions_file)
+        answered = False
+        try:
+            try:
+                done = runner(build_command(question), cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
+            except FileNotFoundError:
+                sys.exit("claude 명령을 찾지 못했다. Claude Code가 깔려 있고 로그인되어 있어야 한다. 답을 만들지 않았다.")
+            except subprocess.TimeoutExpired:
+                sys.exit(f"{TIMEOUT_SECONDS}초 안에 끝나지 않았다. 답을 만들지 않았다.")
+            if done.returncode != 0 or not done.stdout.strip():
+                sys.exit(f"총괄을 부르지 못했다 (끝난 값 {done.returncode}). 답을 만들지 않았다.\n{done.stderr.strip() or done.stdout.strip()}")
+            answered = True
+            return done.stdout
+        finally:
+            keep_log(question, actions_file, answered, today)
 
 
 if __name__ == "__main__":

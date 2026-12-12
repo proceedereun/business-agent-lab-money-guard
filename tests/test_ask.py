@@ -155,6 +155,57 @@ class EnvironmentTest(unittest.TestCase):
 
 
 class AskTest(unittest.TestCase):
+    def setUp(self):
+        # 묻는 기록이 진짜 private/ 에 쌓이지 않게 한다
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.log = Path(folder.name) / "private" / "ask-log.jsonl"
+        before = ask.ASK_LOG
+        ask.ASK_LOG = self.log
+        self.addCleanup(setattr, ask, "ASK_LOG", before)
+
+    def lines(self):
+        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()] if self.log.exists() else []
+
+    def test_each_question_leaves_one_line_with_the_day_the_question_and_the_actions(self):
+        """사용자가 정함 (2026-12-12): 물은 날짜와 질문, 고른 행동을 커밋되지 않는 자리에 한 줄씩 남긴다. 답의 글은 남기지 않는다."""
+
+        def runner(command, **options):
+            # 총괄이 판단 스크립트를 한 번 돌린 것처럼: 판단 스크립트가 환경 값이 가리키는 파일에 고른 행동을 적는다
+            with redirect_stdout(io.StringIO()):
+                o.main([json.dumps(SEEN, ensure_ascii=False)], pending_file=self.log.parent / "p.json", private_file=self.log.parent / "q.json", environ=options["env"])
+            return Done(stdout="총괄의 답: 세무사 확인 필요. 금액 123,456원\n")
+
+        ask.ask(QUESTION, runner=runner, environ={}, today=date(2026, 12, 12))
+        ask.ask("둘째 질문", runner=runner, environ={}, today=date(2026, 12, 13))
+        lines = self.lines()
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0], {"날짜": "2026-12-12", "질문": QUESTION, "행동": ["세무사 확인 필요로 넘김"], "판단 스크립트를 돌린 횟수": 1, "답": "나왔다"})
+        self.assertEqual((lines[1]["날짜"], lines[1]["질문"]), ("2026-12-13", "둘째 질문"))
+        text = self.log.read_text(encoding="utf-8")
+        for word in ["총괄의 답", "123,456", "가져갈 것"]:
+            self.assertNotIn(word, text, "답의 글은 남기지 않는다")
+
+    def test_a_run_in_which_the_script_never_ran_is_written_as_such(self):
+        ask.ask(QUESTION, runner=lambda *a, **k: Done(stdout="총괄의 답\n"), environ={}, today=date(2026, 12, 12))
+        self.assertEqual(self.lines(), [{"날짜": "2026-12-12", "질문": QUESTION, "행동": [], "판단 스크립트를 돌린 횟수": 0, "답": "나왔다"}])
+
+    def test_a_failed_call_leaves_a_line_too_and_an_empty_question_leaves_none(self):
+        with self.assertRaises(SystemExit):
+            ask.ask(QUESTION, runner=lambda *a, **k: Done(returncode=1, stdout="", stderr="로그인이 필요하다"), environ={}, today=date(2026, 12, 12))
+        with self.assertRaises(SystemExit):
+            ask.ask("  ", runner=lambda *a, **k: self.fail("부르면 안 된다"), environ={})
+        lines = self.lines()
+        self.assertEqual([(one["질문"], one["답"]) for one in lines], [(QUESTION, "답 없음")])
+        self.assertNotIn("로그인", self.log.read_text(encoding="utf-8"))
+
+    def test_the_real_place_of_the_log_is_never_committed(self):
+        real = ROOT / "private" / "ask-log.jsonl"
+        self.assertIn("private/", (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines())
+        source = (ROOT / "scripts" / "ask.py").read_text(encoding="utf-8")
+        self.assertIn('ROOT / "private" / "ask-log.jsonl"', source)
+        self.assertEqual(real.parent.name, "private")
+
     def test_prints_what_claude_code_printed(self):
         calls = []
 
@@ -210,6 +261,17 @@ class KeepThroughEnvironmentTest(unittest.TestCase):
         for environ in ({}, {o.KEEP_ENV: ""}, {o.KEEP_ENV: "0"}):
             with self.subTest(environ=environ):
                 self.assertEqual(self.run_script(environ), [])
+
+    def test_the_script_writes_the_actions_it_chose_where_the_environment_points_and_nowhere_otherwise(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "actions.jsonl"
+        self.run_script({o.ACTIONS_ENV: str(path)})
+        self.run_script({o.ACTIONS_ENV: str(path)})
+        self.assertEqual([json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()], [{"행동": ["세무사 확인 필요로 넘김"]}] * 2)
+        self.run_script({})
+        self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), 2)
+        self.assertEqual(list(Path(folder.name).iterdir()), [path])
 
 
 if __name__ == "__main__":

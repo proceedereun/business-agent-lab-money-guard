@@ -78,6 +78,8 @@ FIELDS = OLD_FIELDS + list(ADDED_FIELDS)
 KEEP_OPTION = "--keep-pending"
 # 총괄을 부르는 명령(scripts/ask.sh)이 넣는 환경 값. 값이 "1"이면 옵션을 준 것과 같다. 총괄은 정의 파일의 명령대로 옵션 없이 돌린다
 KEEP_ENV = "MONEY_GUARD_KEEP_PENDING"
+# 총괄을 부르는 명령(ask.py)이 넣는 환경 값: 고른 행동의 이름을 한 줄 적어 둘 파일. 답의 글은 적지 않는다 (사용자가 정함, 2026-12-12)
+ACTIONS_ENV = "MONEY_GUARD_ACTIONS_FILE"
 USAGE = f"쓰는 법: python3 scripts/orchestrator.py [{KEEP_OPTION}] '<관찰을 적은 JSON>'"
 ANSWER_START = "=== 답에 옮길 글: 여기부터 ==="
 ANSWER_END = "=== 답에 옮길 글: 여기까지 ==="
@@ -521,6 +523,9 @@ def main(arguments, pending_file=None, private_file=None, today=None, environ=No
     environ = os.environ if environ is None else environ
     if options or environ.get(KEEP_ENV) == "1":
         keep_pending(seen, result, pending_file, private_file, today)
+    if environ.get(ACTIONS_ENV):
+        with open(environ[ACTIONS_ENV], "a", encoding="utf-8") as kept:
+            kept.write(json.dumps({"행동": [action for action, _ in result["행동"]]}, ensure_ascii=False) + "\n")
     print("스크립트가 고른 행동:")
     for number, (action, reason) in enumerate(result["행동"], start=1):
         print(f"  {number}. {action}  <- {reason}")
