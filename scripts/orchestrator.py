@@ -5,13 +5,17 @@
   (나) 관찰을 이 스크립트에 넘겨 다음 행동을 받는다. 행동은 이 스크립트가 고른다.
   (다) 이 스크립트가 낸 글을 답에 그대로 옮긴다. 숫자는 계산 스크립트가 낸 것이다.
 
+받는 세금은 둘이다: 해외주식 양도소득세와 주택 취득세 (사용자가 정함, 2026-12-12). 어느 세금의 질문인지는
+관찰의 "세금의 종류" 칸과 인물의 자료가 있는 자리로 이 스크립트가 정한다. 같은 이름이 두 세금의 자료에 다 있고
+관찰이 어느 세금인지 말하지 않으면 짐작하지 않고 되묻는다.
+
 행동을 고르는 함수는 순서 3번에서 만든 것(orchestrator_stub.choose_action)을 그대로 쓴다.
 이번에 진짜로 바꾼 행동은 넷이다: 계산, 세무사 확인으로 넘기기, 이 세금 대상이 아니라고 답하기,
 어느 해 세금인지 정하기. 연구·검토·재확인을 부르는 행동 셋(STILL_STUBS)은 아직 임시 함수다.
 상태만 바꾸고 에이전트를 부르지 않는다. 지금은 질문이 오면 늘 바로 답하게 해 두어서
 (검증 전이면 표시를 붙여 숫자 없이 답함) 이 셋은 이 스크립트의 길에서 불리지 않는다.
 
-이 스크립트가 읽는 것: 규칙 문서(wiki/rules/), 가상 인물의 거래와 환율(wiki/sample-person/).
+이 스크립트가 읽는 것: 규칙 문서(wiki/rules/), 가상 인물의 거래와 환율, 주택을 취득한 사례의 표(wiki/sample-person/).
 상황 글에서는 제목 줄의 인물 이름만 읽는다 (그 인물의 자료가 있는지 보려고). 상황의 글은 모델이 읽는다.
 사용자가 정해 둔 답과 주장 표, 요구사항 문서는 읽지 않는다. 모델을 부르지 않는다.
 
@@ -22,16 +26,20 @@
          총괄을 부르는 명령(scripts/ask.sh)은 옵션 대신 환경 값 MONEY_GUARD_KEEP_PENDING=1 을 넣어 같은 일을 시킨다.
 """
 
+import io
 import json
 import os
 import sys
+from contextlib import redirect_stdout
 from copy import deepcopy
 from datetime import date
 
+import home_acquisition_tax as home
 import orchestrator_stub as stub
 import overseas_stock_tax as tax
 import pending_items
 import sample_person
+import taxes
 
 choose_action = stub.choose_action  # 행동을 고르는 함수. 순서 3번의 것을 그대로 쓴다
 
@@ -54,7 +62,17 @@ ALLOWED = {
     INCOME: [TRANSFER, DIVIDEND, OTHER, UNKNOWN],
     ASSET: [OVERSEAS_STOCK, DOMESTIC_ETF, DOMESTIC_STOCK, OTHER, UNKNOWN],
 }
-FIELDS = [ASKS_ADVICE, INCOME, ASSET, JUDGMENT, SALE_DAYS, CASE, PERSON]
+OLD_FIELDS = [ASKS_ADVICE, INCOME, ASSET, JUDGMENT, SALE_DAYS, CASE, PERSON]  # 2026-12-10의 일곱 칸. 이 칸들은 늘 있어야 한다
+
+# 2026-12-12에 더한 세 칸 (사용자가 정함): 세금의 종류와 취득세에 필요한 칸. 없으면 아래 값으로 본다.
+# 그래서 일곱 칸만 적힌 지난 관찰을 그대로 넘겨도 읽는다.
+TAX_KIND, HOME_DEAL, HOME_CASE = "세금의 종류", "주택 거래의 종류", "취득 표의 사례"
+OVERSEAS_TAX, HOME_TAX = taxes.OVERSEAS.name, taxes.HOME.name
+BOUGHT, SOLD = "매매로 취득", "판 것"
+ALLOWED[TAX_KIND] = [OVERSEAS_TAX, HOME_TAX, UNKNOWN]
+ALLOWED[HOME_DEAL] = [BOUGHT, SOLD, OTHER, UNKNOWN]
+ADDED_FIELDS = {TAX_KIND: UNKNOWN, HOME_DEAL: UNKNOWN, HOME_CASE: ""}
+FIELDS = OLD_FIELDS + list(ADDED_FIELDS)
 
 # 이 옵션을 줄 때만 대기 항목을 파일에 쌓는다 (사용자가 정함, 2026-12-10). 총괄의 정의 파일에 있는 명령에는 이 옵션이 없다
 KEEP_OPTION = "--keep-pending"
@@ -99,6 +117,35 @@ HAND_OFF_NOTES = {
 }
 DEFAULT_TO_BRING = ["상황을 적은 글", "거래 내역 (결제일, 주식 수, 대금, 수수료)"]
 
+# 주택 취득세에서 세무사에게 가져갈 것 (2026-12-12). 위와 같이 에이전트가 적은 목록이고 법으로 확인한 것이 아니다.
+# "생애 처음"과 "다주택"은 넘기는 까닭으로 사용자가 정했다. "규칙"은 그 까닭에 닿는 근거를 취득세 규칙 문서에서 찾을 자리다.
+FIRST_HOME, MORE_HOMES, NOT_BUYING = "생애 처음", "다주택", "매매가 아닌 취득"
+HOME_HAND_OFF_NOTES = {
+    FIRST_HOME: {
+        "가져갈 것": [
+            "매매 계약서 (잔금을 치르는 날, 취득가액, 전용면적, 지역)",
+            "본인과 배우자가 주택을 가진 적이 있는지 보여 주는 자료",
+            "세대 구성원을 보여 주는 자료 (주민등록표 등)",
+        ],
+        "규칙": [(tax.FROM_CLAIM, "C46")],
+    },
+    MORE_HOMES: {
+        "가져갈 것": [
+            "세대 구성원을 보여 주는 자료 (주민등록표 등)",
+            "세대가 이미 가진 주택의 목록과 취득한 날",
+            "새로 사는 집의 매매 계약서 (잔금을 치르는 날, 취득가액, 전용면적, 지역)",
+        ],
+        "규칙": [(tax.FROM_METHOD, 4)],
+    },
+    NOT_BUYING: {
+        "가져갈 것": ["어떻게 취득했는지 보여 주는 자료 (계약서, 증여나 상속의 서류 등)", "취득한 날과 그때의 가액을 보여 주는 자료"],
+        "규칙": [(tax.FROM_METHOD, 4)],
+    },
+}
+HOME_DEFAULT_TO_BRING = ["상황을 적은 글", "매매 계약서 (잔금을 치르는 날, 취득가액, 전용면적, 지역)"]
+HOME_PURCHASE_DETAILS = "취득 내역 (잔금을 치른 날, 취득가액, 전용면적, 지역, 취득 방식, 취득 뒤 주택 수)"
+SOLD_REASON = "집을 판 것이다"  # 취득세 대상이 아닌 까닭 (사용자가 정함, 2026-12-12)
+
 # 이 세금 대상이 아닐 때 어떤 세금에 해당하는지. 에이전트가 적은 글이고 근거 규칙이 규칙 문서에 없다.
 # 그래서 답에는 늘 '검증 전' 표시가 붙는다. 여기 없는 까닭이면 어떤 세금인지 답하지 않는다.
 OTHER_TAX_NOTES = {
@@ -111,7 +158,7 @@ def check_observations(seen):
     """관찰이 정해진 모양인지 본다. 아니면 ValueError. 짐작으로 채우지 않는다."""
     if not isinstance(seen, dict):
         raise ValueError("관찰은 칸 이름과 값으로 된 JSON 하나여야 한다")
-    problems = [f"'{field}' 칸이 없다" for field in FIELDS if field not in seen]
+    problems = [f"'{field}' 칸이 없다" for field in OLD_FIELDS if field not in seen]
     problems += [f"모르는 칸이다: '{field}'" for field in seen if field not in FIELDS]
     for field, allowed in ALLOWED.items():
         if field in seen and seen[field] not in allowed:
@@ -125,11 +172,17 @@ def check_observations(seen):
                 date.fromisoformat(day)
             except (TypeError, ValueError):
                 problems.append(f"'{SALE_DAYS}' 칸의 날짜는 YYYY-MM-DD 모양이어야 한다: {day}")
-    for field in (CASE, PERSON):
+    for field in (CASE, PERSON, HOME_CASE):
         if field in seen and not isinstance(seen[field], str):
             problems.append(f"'{field}' 칸은 글이어야 한다 (없으면 빈칸)")
     if problems:
         raise ValueError("; ".join(problems))
+
+
+def fill(seen):
+    """2026-12-12에 더한 칸이 없으면 정해 둔 값으로 채운 관찰을 돌려준다. 넘겨받은 관찰은 고치지 않는다."""
+    check_observations(seen)
+    return {**ADDED_FIELDS, **seen}
 
 
 def _rule_status(rules_file):
@@ -144,29 +197,65 @@ def _rule_status(rules_file):
     return stub.RULE_VERIFIED
 
 
-def find_person(name, trades=None, situations=None):
-    """인물의 이름이 거래 표와 상황 글의 어디에 있는지. 이름을 글자 그대로 견준다. 모델이 아니라 이 코드가 찾는다."""
+def _home_rule_status(rules_file, purchases):
+    """취득세 규칙 문서가 금액을 내도 되는 상태이고 필요한 근거가 다 있으면 계산해도 된다."""
+    try:
+        home.answer_cases(purchases, rules_file)
+    except (home.Locked, home.MissingRule):
+        return stub.RULE_NONE
+    return stub.RULE_VERIFIED
+
+
+def find_person(name, trades=None, situations=None, purchases=None, home_people=None):
+    """인물의 이름이 두 세금의 자료 어디에 있는지. 이름을 글자 그대로 견준다. 모델이 아니라 이 코드가 찾는다."""
     trades = sample_person.read_trades() if trades is None else trades
     situations = sample_person.read_situation_people() if situations is None else situations
+    purchases = sample_person.read_home_purchases() if purchases is None else purchases
+    home_people = sample_person.read_home_people() if home_people is None else home_people
     return {
         "거래 표의 사례": sorted({trade["case"] for trade in trades if trade["person"] == name}),
         "상황 글의 사례": sorted(case for case, person in situations.items() if person == name),
+        "취득 표의 사례": sorted({purchase["case"] for purchase in purchases if purchase["person"] == name}),
+        "취득 상황 글의 사례": sorted(case for case, person in home_people.items() if person == name),
     }
 
 
-def person_not_found(seen, trades=None, situations=None):
-    """이름이 적혀 있는데 거래 표에도 상황 글에도 없으면 True. 이름이 없으면 False."""
+def person_not_found(seen, trades=None, situations=None, purchases=None, home_people=None):
+    """이름이 적혀 있는데 두 세금의 자료 어디에도 없으면 True. 이름이 없으면 False."""
     if not seen[PERSON]:
         return False
-    found = find_person(seen[PERSON], trades, situations)
-    return not (found["거래 표의 사례"] or found["상황 글의 사례"])
+    return not any(find_person(seen[PERSON], trades, situations, purchases, home_people).values())
 
 
-def to_state(seen, rules_file=None, trades=None, situations=None):
+def which_tax(seen, found):
+    """어느 세금의 질문인지. 관찰이 말하지 않으면 인물의 자료가 있는 자리로 정한다. 정할 수 없으면 None (되묻는다).
+
+    관찰이 말하지 않고 인물의 자료가 취득세 쪽에만 있으면 주택 취득세다. 어디에도 없으면 2026-12-10까지처럼 해외주식 양도소득세로 본다.
+    """
+    if seen[TAX_KIND] != UNKNOWN:
+        return seen[TAX_KIND]
+    in_overseas = bool(found["거래 표의 사례"] or found["상황 글의 사례"])
+    in_home = bool(found["취득 표의 사례"] or found["취득 상황 글의 사례"])
+    if in_overseas and in_home:
+        return None
+    return HOME_TAX if in_home else OVERSEAS_TAX
+
+
+def to_state(seen, rules_file=None, trades=None, situations=None, home_rules_file=None, purchases=None, home_people=None):
     """관찰을 행동을 고르는 함수가 보는 상태로 옮긴다. 날짜가 적용 기간 안인지는 여기서 따진다."""
-    check_observations(seen)
+    seen = fill(seen)
     trades = sample_person.read_trades() if trades is None else trades
-    if seen[PERSON] and seen[CASE] and seen[CASE] not in find_person(seen[PERSON], trades, situations)["거래 표의 사례"]:
+    purchases = sample_person.read_home_purchases() if purchases is None else purchases
+    found = find_person(seen[PERSON], trades, situations, purchases, home_people)
+    not_found = bool(seen[PERSON]) and not any(found.values())
+    which = which_tax(seen, found)
+    if which is None:
+        # 같은 이름이 두 세금의 자료에 다 있고 관찰이 어느 세금인지 말하지 않는다. 짐작하지 않고 되묻는다
+        asked = f"어느 세금의 질문인지 ('{seen[PERSON]}'의 자료가 {OVERSEAS_TAX}와 {HOME_TAX} 두 쪽에 다 있다)"
+        return stub.new_state(asks_trade_advice=seen[ASKS_ADVICE] == YES, missing=[{"name": asked, "default": None}], wants_answer_now=True, answer="", person=seen[PERSON], person_not_found=False, tax=None)
+    if which == HOME_TAX:
+        return _home_state(seen, found, home_rules_file or home.RULES_FILE, purchases, not_found)
+    if seen[PERSON] and seen[CASE] and seen[CASE] not in found["거래 표의 사례"]:
         # 남의 거래로 세액을 내지 않는다
         raise ValueError(f"'{CASE}' 칸의 사례는 '{PERSON}' 칸에 적힌 인물의 거래가 아니다")
     start, end = tax.read_period(rules_file)
@@ -197,15 +286,60 @@ def to_state(seen, rules_file=None, trades=None, situations=None):
         rules_file=rules_file,
         answer="",
         person=seen[PERSON],
-        person_not_found=person_not_found(seen, trades, situations),
+        person_not_found=not_found,
+        tax=OVERSEAS_TAX,
+    )
+
+
+def _home_state(seen, found, rules_file, purchases, not_found):
+    """주택 취득세의 관찰을 상태로 옮긴다. 양도소득세에만 쓰이는 칸(소득, 자산, 매도의 결제일, 거래 파일의 사례)은 보지 않는다."""
+    if seen[PERSON] and seen[HOME_CASE] and seen[HOME_CASE] not in found["취득 표의 사례"]:
+        # 남의 취득으로 세액을 내지 않는다
+        raise ValueError(f"'{HOME_CASE}' 칸의 사례는 '{PERSON}' 칸에 적힌 인물의 취득이 아니다")
+    judgment = list(seen[JUDGMENT])
+    if seen[HOME_DEAL] == OTHER and NOT_BUYING not in judgment:
+        judgment.append(NOT_BUYING)  # 계산하는 범위는 매매로 취득한 경우다. 그 밖의 취득은 넘긴다
+    missing = [{"name": HOME_DEAL, "default": None}] if seen[HOME_DEAL] == UNKNOWN else []
+    if seen[HOME_CASE] not in {purchase["case"] for purchase in purchases}:
+        missing.append({"name": HOME_PURCHASE_DETAILS, "default": None})
+    return stub.new_state(
+        asks_trade_advice=seen[ASKS_ADVICE] == YES,
+        not_this_tax=SOLD_REASON if seen[HOME_DEAL] == SOLD else None,
+        needs_judgment=", ".join(judgment) or None,
+        missing=missing,
+        rule_status=_home_rule_status(rules_file, purchases),
+        wants_answer_now=True,
+        case=seen[HOME_CASE],
+        rules_file=rules_file,
+        purchases=purchases,
+        answer="",
+        person=seen[PERSON],
+        person_not_found=not_found,
+        tax=HOME_TAX,
+        tax_name=HOME_TAX,
     )
 
 
 # --- 진짜로 바꾼 행동 넷 ---
 
 
+def calculate_home(state):
+    """취득세 계산 스크립트를 그 사례로 돌려 화면에 나오는 글을 그대로 받아 둔다. 알림, 갈래, 링크, 표시가 모두 그 글에 있다."""
+    label = next(word for word in tax.OPEN_STATES if tax.ensure_open(tax.read_basis(state["rules_file"])).startswith(word))
+    notes = {
+        tax.PARTLY: "이 답의 금액은 검증을 통과한 규칙과 연구·검토를 통과하지 않은 근거(사용자가 정한 방식, 저장소 밖 교차 확인)를 함께 써서 낸 것이다. 금액마다 근거의 갈래와 표시가 붙어 있다.",
+        tax.FULLY: "이 답의 금액은 검증을 통과한 규칙으로 낸 것이다.",
+    }
+    out = io.StringIO()
+    with redirect_stdout(out):
+        home.main([state["case"]], rules_file=state["rules_file"], purchases=state["purchases"])
+    state["calc_result"] = f"[{label}] {notes[label]}\n" + out.getvalue().rstrip("\n")
+
+
 def calculate(state):
     """계산 스크립트를 돌려 그 출력을 그대로 받아 둔다. 이 코드는 금액을 만들거나 고치지 않는다."""
+    if state["tax"] == HOME_TAX:
+        return calculate_home(state)
     answers = tax.answer_cases(rules_file=state["rules_file"])
     label = next(word for word in tax.OPEN_STATES if tax.ensure_open(tax.read_basis(state["rules_file"])).startswith(word))
     notes = {
@@ -216,11 +350,12 @@ def calculate(state):
     state["calc_result"] = "\n".join(lines)
 
 
-def _rule_lines(wanted, basis):
+def _rule_lines(wanted, basis, outside=None):
+    """근거를 규칙 문서에서 찾아 답에 옮길 줄로 만든다. outside 를 주면 취득세 규칙 문서의 찾는 법을 쓴다."""
     lines = []
     for where, key in wanted:
         try:
-            found = tax.find_basis(where, key, basis)
+            found = tax.find_basis(where, key, basis) if outside is None else home.find_basis(where, key, basis, outside)
         except tax.MissingRule:
             continue
         link = f" {found['링크']}" if found["링크"] else ""
@@ -232,18 +367,20 @@ def hand_off(state):
     """계산하지 않고 '세무사 확인 필요'로 넘긴다. 넘기는 까닭과 세무사에게 가져갈 것을 적는다."""
     reason = state["needs_judgment"]
     basis = tax.read_basis(state["rules_file"])
+    is_home = state["tax"] == HOME_TAX
+    outside = home.read_outside(state["rules_file"]) if is_home else None
     to_bring, rules = [], []
-    for word, note in HAND_OFF_NOTES.items():
+    for word, note in (HOME_HAND_OFF_NOTES if is_home else HAND_OFF_NOTES).items():
         if word in reason:
             to_bring += [item for item in note["가져갈 것"] if item not in to_bring]
-            rules += _rule_lines(note["규칙"], basis)
+            rules += [line for line in _rule_lines(note["규칙"], basis, outside) if line not in rules]
     lines = [
         "세무사 확인 필요. 계산하지 않는다.",
         f"넘기는 까닭: {reason}. 계산으로 답이 정해지지 않고 판단이 필요한 일이다.",
         "이 까닭에 닿는 규칙 문서의 근거:",
         *(rules or [f"  {NOT_VERIFIED} 이 까닭에 닿는 규칙이 규칙 문서에 없다."]),
         "세무사에게 가져갈 것 (에이전트가 적은 목록이다. 법으로 확인한 것이 아니다):",
-        *[f"  - {item}" for item in (to_bring or DEFAULT_TO_BRING)],
+        *[f"  - {item}" for item in (to_bring or (HOME_DEFAULT_TO_BRING if is_home else DEFAULT_TO_BRING))],
     ]
     state["answer"] = "\n".join(lines)
     state["pending_for_report"].append(f"세무사 확인 필요: {reason}")
@@ -252,6 +389,15 @@ def hand_off(state):
 def not_this_tax(state):
     """이 세금 대상이 아니라는 것과 어떤 세금에 해당하는지를 답한다. 금액은 내지 않는다."""
     reason = state["not_this_tax"]
+    if state["tax"] == HOME_TAX:
+        lines = [
+            f"{HOME_TAX} 대상이 아니다: {reason}.",
+            f"{NOT_VERIFIED} 집을 판 일에 어떤 세금이 해당하는지는 규칙 문서에 없어 답하지 않는다. 다른 세금은 계산하지 않는다.",
+            f"{NOT_VERIFIED} 이 분류의 근거 규칙은 규칙 문서에 없다. 금액은 내지 않는다.",
+        ]
+        state["answer"] = "\n".join(lines)
+        state["pending_for_report"].append(f"{HOME_TAX} 대상이 아니라고 답함 (근거 규칙 검증 전): {reason}")
+        return
     other = OTHER_TAX_NOTES.get(reason, "어떤 세금에 해당하는지는 규칙 문서에 없어 답하지 않는다.")
     lines = [
         f"해외주식 양도소득세 대상이 아니다: {reason}.",
@@ -314,15 +460,17 @@ def _closing_answer(action, reason, state):
 
 
 def _not_found_line(state):
-    return f"{NOT_FOUND_START} '{state['person']}'의 자료를 찾지 못했다. 거래 표와 상황 글에 그 이름이 없다. 아래는 질문에 적힌 것만으로 낸 답이다."
+    table = "취득 표" if state["tax"] == HOME_TAX else "거래 표"
+    return f"{NOT_FOUND_START} '{state['person']}'의 자료를 찾지 못했다. {table}와 상황 글에 그 이름이 없다. 아래는 질문에 적힌 것만으로 낸 답이다."
 
 
-def decide(seen, rules_file=None, trades=None, max_steps=10, situations=None):
+def decide(seen, rules_file=None, trades=None, max_steps=10, situations=None, home_rules_file=None, purchases=None, home_people=None):
     """관찰 → 행동 고르기 → 실행 → 다시 관찰을 끝나는 행동이 나올 때까지 되풀이한다.
 
     돌려주는 것: {"행동": [(행동, 까닭), …], "답": 답에 옮길 글, "주간 보고서": 대기 항목}
+    rules_file, trades, situations 는 해외주식 양도소득세의 것이고 home_rules_file, purchases, home_people 은 주택 취득세의 것이다.
     """
-    state = deepcopy(to_state(seen, rules_file, trades, situations))
+    state = deepcopy(to_state(seen, rules_file, trades, situations, home_rules_file, purchases, home_people))
     steps = []
     for _ in range(max_steps):
         action, reason = choose_action(state)
@@ -340,18 +488,20 @@ def decide(seen, rules_file=None, trades=None, max_steps=10, situations=None):
 def keep_pending(seen, result, pending_file=None, private_file=None, today=None):
     """스크립트가 낸 대기 항목을 파일에 적어 둔다. 가상 인물의 것만 저장소의 파일에 둔다.
 
-    가상 인물인지는 이름이 거래 표나 상황 글에 있는지로 본다. 이름이 없으면 거래 표의 사례가 적혀 있어야 한다.
+    가상 인물인지는 이름이 두 세금의 표나 상황 글에 있는지로 본다. 이름이 없으면 거래 표나 취득 표의 사례가 적혀 있어야 한다.
     그 밖의 것은 커밋되지 않는 자리에 둔다.
     """
     if not result["주간 보고서"]:
         return
-    trades = sample_person.read_trades()
+    seen = fill(seen)
+    trades, purchases = sample_person.read_trades(), sample_person.read_home_purchases()
+    case = seen[CASE] or seen[HOME_CASE]
     if seen[PERSON]:
-        sample = not person_not_found(seen, trades)
+        sample = not person_not_found(seen, trades, purchases=purchases)
     else:
-        sample = seen[CASE] in {trade["case"] for trade in trades}
+        sample = seen[CASE] in {trade["case"] for trade in trades} or seen[HOME_CASE] in {purchase["case"] for purchase in purchases}
     path = (pending_file or pending_items.PENDING_FILE) if sample else (private_file or pending_items.PRIVATE_FILE)
-    pending_items.record(result["주간 보고서"], seen[PERSON], seen[CASE], result["행동"][-1][0], today or date.today(), path)
+    pending_items.record(result["주간 보고서"], seen[PERSON], case, result["행동"][-1][0], today or date.today(), path)
 
 
 def main(arguments, pending_file=None, private_file=None, today=None, environ=None):

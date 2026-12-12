@@ -105,8 +105,29 @@ class OrchestratorAgentTest(unittest.TestCase):
             for value in allowed:
                 with self.subTest(value=value):
                     self.assertIn(value, self.body)
-        for word in self.o.HAND_OFF_NOTES:
-            self.assertIn(word, self.body)
+        for word in [*self.o.HAND_OFF_NOTES, self.o.FIRST_HOME, self.o.MORE_HOMES]:
+            self.assertIn(f"- {word} — ", self.body)
+
+    def test_ten_fields_and_the_example_command_carries_all_of_them(self):
+        """사용자가 정함 (2026-12-12): 총괄은 두 세금의 질문을 받는다. 관찰에 세금의 종류와 취득세에 필요한 칸을 더한다."""
+        import json
+        import re
+
+        self.assertEqual(len(self.o.FIELDS), 10)
+        self.assertIn("아래 열 칸을 채운다", self.body)
+        self.assertNotIn("일곱 칸", self.body)
+        table = [line for line in self.body.splitlines() if line.startswith('| "')]
+        self.assertEqual([line.split('"')[1] for line in table], self.o.FIELDS)
+        command = re.search(r"^python3 scripts/orchestrator\.py '(.+)'$", self.body, flags=re.MULTILINE).group(1)
+        example = json.loads(command)
+        self.assertEqual(list(example), self.o.FIELDS)
+        self.o.check_observations(example)
+
+    def test_the_home_situation_file_may_be_read(self):
+        import sample_person
+
+        may = self.body.split("## 읽으면 안 되는 것")[0]
+        self.assertIn(f"`wiki/sample-person/{sample_person.HOME_FILE}`", may)
 
     def test_numbers_are_copied_not_computed(self):
         for words in ["암산하지 않는다", "그대로 옮긴다", self.o.ANSWER_START, self.o.ANSWER_END]:
@@ -132,10 +153,17 @@ class OrchestratorAgentTest(unittest.TestCase):
     def test_does_not_carry_the_expected_answers_of_the_cases(self):
         import re
 
-        for word in ["오세린", "윤태경", "강지우", "문가은", "서준호", "RSU", "기대하는 답"]:
+        import sample_person
+
+        people = [*sample_person.read_situation_people().values(), *sample_person.read_home_people().values()]
+        self.assertEqual(len(people), 11)
+        for word in ["오세린", "윤태경", "강지우", "문가은", "서준호", "RSU", "기대하는 답", *people]:
             with self.subTest(word=word):
                 self.assertNotIn(word, self.body)
-        self.assertEqual(re.findall(r"사례 [G-K]\b", self.body), [])
+        self.assertEqual(re.findall(r"사례 [A-Q]\b", self.body), [])
+        for words in ["세무사 확인 필요로 넘", "대상이 아니라고 답", "450,000,000", "한 채 더"]:  # 어떤 관찰에 어떤 행동이 나와야 하는지를 적지 않는다
+            with self.subTest(words=words):
+                self.assertNotIn(words, self.body)
         self.assertEqual(re.findall(r"C\d\d", self.body), [])
 
     def test_notes_after_the_answer_are_two_lines_at_most(self):

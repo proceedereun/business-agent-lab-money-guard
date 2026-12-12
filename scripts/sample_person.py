@@ -68,6 +68,11 @@ def read_situation_people(path=None):
     return people
 
 
+def read_home_people(path=None):
+    """주택 취득세 상황 글의 제목 줄('## 사례 L — 이름')에서 {사례 글자: 인물} 을 돌려준다. 상황의 글은 읽어 옮기지 않는다."""
+    return read_situation_people(path or SAMPLE_DIR / HOME_FILE)
+
+
 def read_home_purchases(path=None):
     """주택을 취득한 사례(L~N)를 표에 적힌 순서대로 돌려준다. 세율과 세액은 이 표에 없다."""
     purchases = []

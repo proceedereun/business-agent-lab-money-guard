@@ -53,7 +53,7 @@ def choose_action(state):
         return DECLINE_TRADE_ADVICE, "사고팔라는 권유는 하지 않는다"
 
     if state["not_this_tax"]:
-        return NOT_THIS_TAX, f"해외주식 양도소득세가 아니다: {state['not_this_tax']}"
+        return NOT_THIS_TAX, f"{state.get('tax_name', '해외주식 양도소득세')}가 아니다: {state['not_this_tax']}"
 
     if state["settles_in_another_year"]:
         return DETERMINE_TAX_YEAR, "결제일이 다른 해라 이 해의 손익에서 빼고, 어느 해 세금인지 근거와 함께 답한다"
