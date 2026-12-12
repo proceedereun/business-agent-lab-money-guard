@@ -126,8 +126,8 @@
       {
         "번호": "C41",
         "갈래": "검증 통과",
-        "결과": "그대로",
-        "까닭": "",
+        "결과": "조문 확인 못 함",
+        "까닭": "주소가 열리지 않는다 (URLError)",
         "원문 주소": "https://www.law.go.kr/LSW/lsInfoR.do?lsiSeq=276079&efYd=20260102&chrClsCd=010202&urlMode=lsInfoP&ancYnChk=0"
       },
       {
@@ -390,11 +390,25 @@
             "링크": "https://www.youtube.com/shorts/MDL4jEtX_-g",
             "올라온 시각": "2026-12-11T05:00:24+00:00",
             "처음 본 날": "2026-12-12"
+          },
+          "YyRHhhg_F2w": {
+            "제목": "2억 원대 리조트 회원권, 회사 돈으로 사면 생기는 일 | 절세미녀",
+            "링크": "https://www.youtube.com/shorts/YyRHhhg_F2w",
+            "올라온 시각": "2026-12-12T05:08:17+00:00",
+            "처음 본 날": "2026-12-12"
           }
         }
       }
     },
     "새 영상": [
+      {
+        "채널": "세금전문회계사 김희연",
+        "영상": "YyRHhhg_F2w",
+        "제목": "2억 원대 리조트 회원권, 회사 돈으로 사면 생기는 일 | 절세미녀",
+        "링크": "https://www.youtube.com/shorts/YyRHhhg_F2w",
+        "올라온 시각": "2026-12-12T05:08:17+00:00",
+        "처음 본 날": "2026-12-12"
+      },
       {
         "채널": "세금전문회계사 김희연",
         "영상": "_BU9J7LCkIs",
@@ -433,10 +447,6 @@
     "확인 못 한 채널": [
       {
         "채널": "한국투자증권 연금",
-        "까닭": "HTTPError: HTTP Error 503: Service Unavailable"
-      },
-      {
-        "채널": "세금전문회계사 김희연",
         "까닭": "HTTPError: HTTP Error 503: Service Unavailable"
       }
     ]
