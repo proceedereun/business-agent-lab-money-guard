@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import analysis_report as report  # noqa: E402
+import home_acquisition_tax as home  # noqa: E402
 import orchestrator as o  # noqa: E402
 import overseas_stock_tax as tax  # noqa: E402
 import sample_person  # noqa: E402
@@ -90,6 +91,99 @@ class AnalysisReportTest(unittest.TestCase):
         for case, one in seen.items():
             self.assertEqual(one[o.PERSON], self.table[case]["인물"])
             self.assertEqual(one[o.CASE], "")
+
+    def test_the_overseas_part_did_not_change_when_the_home_tax_was_added(self):
+        """2026-12-10의 분석 자료에 있던 사례 A~K의 글이 그대로 있다."""
+        for case, answer in tax.answer_cases().items():
+            self.assertEqual(self.front.count(tax.render_answer(case, answer)), 1)
+        for one in report.judge():
+            if one["행동"] == o.stub.HAND_OFF:
+                self.assertEqual(self.back.count(one["답"]), 1)
+            else:
+                self.assertEqual(self.no_amount.count(f"- {one['인물']} (사례 {one['사례']}): {'; '.join(one['대기 항목'])}"), 1)
+
+
+class HomeTaxPartTest(unittest.TestCase):
+    """분석 자료의 주택 취득세 부분 (사용자가 정함, 2026-12-12).
+
+    사례 L, M, N의 금액은 계산 스크립트에서 받아 넣는다. 사례 O, P는 "세무사에게 맡길 일"에, 사례 Q는 금액 없이 한 줄로 넣는다.
+    """
+
+    def setUp(self):
+        self.text = report.render()
+        self.head = self.text.split(report.FRONT_TITLE)[0]
+        self.front, self.back = self.text.split(report.BACK_TITLE)
+        self.front, self.no_amount = self.front.split(report.NO_AMOUNT_TITLE)
+        self.people = sample_person.read_home_people()
+
+    def test_the_title_and_the_second_line_name_both_taxes(self):
+        lines = [line for line in self.text.splitlines() if line.strip()]
+        for line in lines[:2]:
+            self.assertIn("해외주식 양도소득세", line)
+            self.assertIn("주택 취득세", line)
+        self.assertTrue(lines[0].startswith("# 분석 자료"))
+
+    def test_amounts_of_cases_l_m_n_are_the_output_of_the_tax_script(self):
+        answers = home.answer_cases()
+        self.assertEqual(sorted(answers), list("LMN"))
+        for case, answer in answers.items():
+            with self.subTest(case=case):
+                self.assertEqual(self.front.count(home.render_answer(case, answer)), 1)
+                self.assertNotIn(self.people[case], self.no_amount + self.back)
+
+    def test_the_whole_screen_of_the_tax_script_is_in_the_file_piece_by_piece(self):
+        import io
+        from contextlib import redirect_stdout
+
+        out = io.StringIO()
+        with redirect_stdout(out):
+            home.main([])
+        pieces = out.getvalue().strip("\n").split("\n\n")
+        self.assertEqual(len(pieces), 4)  # 머리글과 사례 셋
+        self.assertEqual(self.head.count(pieces[0]), 1)
+        for piece in pieces[1:]:
+            self.assertEqual(self.front.count(piece), 1)
+
+    def test_the_two_notices_kinds_and_marks_come_with_the_amounts(self):
+        for notice in home.NOTICES:
+            self.assertEqual(self.head.count(f"알림: {notice}"), 1)
+        self.assertIn("규칙 문서의 검증 상태: 일부 검증", self.head.split("주택 취득세 계산")[1])
+        for kind in [home.VERIFIED, home.USER, home.OUTSIDE]:
+            self.assertIn(f"[{kind}]", self.front.split("사례 L (")[1])
+        for mark in [home.OUTSIDE_MARK, home.LATE_MARK]:
+            self.assertIn(f"표시: {mark}", self.front)
+
+    def test_cases_o_and_p_are_in_the_back_part_without_an_amount(self):
+        for case, word in [("O", "생애 처음"), ("P", "다주택")]:
+            with self.subTest(case=case):
+                self.assertEqual(self.back.count(f"### {self.people[case]} (사례 {case})"), 1)
+                self.assertIn(f"넘기는 까닭: {word}", self.back)
+                self.assertNotIn(self.people[case], self.front + self.no_amount)
+        self.assertNotRegex(self.back, AMOUNT)
+
+    def test_case_q_is_one_line_without_an_amount(self):
+        lines = [line for line in self.text.splitlines() if self.people["Q"] in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn(lines[0], self.no_amount)
+        self.assertIn("주택 취득세 대상이 아니라고 답함", lines[0])
+        self.assertIn("판 것", lines[0])
+        self.assertNotRegex(self.no_amount, AMOUNT)
+
+    def test_the_home_observations_are_cases_o_p_q_and_say_who_wrote_them(self):
+        seen = report.read_observations(report.HOME_OBSERVATIONS_FILE)
+        self.assertEqual(sorted(seen), list("OPQ"))
+        for case, one in seen.items():
+            self.assertEqual(one[o.PERSON], self.people[case])
+            self.assertEqual(list(one), o.FIELDS)
+            self.assertEqual(one[o.HOME_CASE], "")
+        import json
+
+        note = json.loads(report.HOME_OBSERVATIONS_FILE.read_text(encoding="utf-8"))["설명"]
+        self.assertIn("총괄 서브에이전트가 뽑은 것이 아니다", note)
+
+    def test_the_counts_in_the_head_are_counted(self):
+        for words in ["금액을 계산한 인물 9명", "금액을 내지 않는 인물 4명", "세무사에게 맡길 인물 4명"]:
+            self.assertIn(words, self.head)
 
     def test_never_tells_anyone_to_buy_or_sell(self):
         for words in ["매수하", "매도하세요", "사세요", "파세요", "사는 것이 좋", "파는 것이 좋", "추천"]:
