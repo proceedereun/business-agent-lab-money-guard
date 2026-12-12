@@ -179,7 +179,7 @@ class HomeTaxPartTest(unittest.TestCase):
         import json
 
         note = json.loads(report.HOME_OBSERVATIONS_FILE.read_text(encoding="utf-8"))["설명"]
-        self.assertIn("총괄 서브에이전트가 뽑은 것이 아니다", note)
+        self.assertIn("총괄 서브에이전트가 상황 글을 읽고 판단 스크립트에 넘긴 값 그대로다", note)  # 2026-12-12의 네 번째 실행 뒤로
 
     def test_the_counts_in_the_head_are_counted(self):
         for words in ["금액을 계산한 인물 9명", "금액을 내지 않는 인물 4명", "세무사에게 맡길 인물 4명"]:
