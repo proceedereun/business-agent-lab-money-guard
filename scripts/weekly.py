@@ -2,7 +2,8 @@
 
   가. 조문 대조: 두 세금의 규칙 문서에 올라간 주장과 취득세의 "저장소 밖 교차 확인"의 주장의 법제처 주소를
       다시 받아, 인용한 문장이 그대로 있는지 본다. 인용 확인 스크립트(citations.py)를 그대로 쓴다.
-      규칙 문서와 판정은 고치지 않는다. 교차 확인의 주장 가운데 판정 파일의 기록으로 보아 처음부터 글자 대조가
+      규칙 문서와 판정은 고치지 않는다. 페이지를 받지 못한 것("조문 확인 못 함")과 받았는데 문장이 없는 것
+      ("조문 달라짐")을 가른다. 가르는 것은 이 대조뿐이고 인용 확인 스크립트의 답은 그대로다. 교차 확인의 주장 가운데 판정 파일의 기록으로 보아 처음부터 글자 대조가
       되지 않던 주장은 받아 보지 않고 "대조하지 못함"으로 적는다 (사용자가 정함, 2026-12-12).
   나. 새 영상 확인: 두 채널의 RSS에서 지난 실행 뒤에 올라온 영상의 제목, 링크, 올라온 시각만 가져온다.
       자막과 영상 원문, 설명 글은 받지 않는다. 첫 실행에서는 지금 있는 영상을 "이미 본 것"으로만 적는다.
@@ -41,6 +42,7 @@ NEVER_MATCHED = "연구 인용 확인 못 함"  # 판정 파일의 표시. 이 �
 NEVER_MATCHED_NOTE = "판정 파일의 기록: 연구가 인용한 문장이 처음부터 그 페이지에서 글자 그대로 확인되지 않았다. 다시 받아 보지 않았다"
 DECIDED, ALL = "decided", "all"
 USAGE = "쓰는 법: scripts/weekly.sh [YYYY-MM-DD] | scripts/weekly.sh decided [all | <영상 ID> …] [YYYY-MM-DD]"
+NOT_RECEIVED = "조문의 본문을 받지 못했다"  # 주간 실행의 대조에서만 쓰는 까닭. 판정에 쓰는 인용 확인의 까닭은 그대로다
 GONE = "인용한 문장이 그 페이지에 없다"  # 인용 확인 스크립트가 문장을 찾지 못했을 때 내는 까닭
 # 채널 ID와 이름 (사용자가 정함, 2026-12-10). 열쇠 없이 받는 RSS이고 최근 15개만 나온다
 CHANNELS = {"UCxG-WFQqKbV49KIs5S9T0wA": "한국투자증권 연금", "UC2ByczqyZtt0Lj2DCkQuXJA": "세금전문회계사 김희연"}
@@ -79,14 +81,26 @@ def check_articles(verdict_rows, in_rules, today, fetch=citations.fetch, outside
         if kind == CROSS and NEVER_MATCHED in row.get("표시", ""):
             found.append({"번호": number, "갈래": kind, "결과": NO_TEXT, "까닭": NEVER_MATCHED_NOTE, "원문 주소": row["원문 주소"]})
             continue
-        outcome = citations.check(row["원문 주소"], row["인용한 문장"], today.isoformat(), fetch=fetch)
+        failed = []  # 이 주장을 대조하는 동안 받지 못한 페이지. 인용 확인은 본문을 받지 못해도 "문장이 없다"고 답한다
+
+        def watched(url, failed=failed):
+            try:
+                return fetch(url)
+            except (OSError, ValueError) as error:
+                failed.append(type(error).__name__)
+                raise
+
+        outcome = citations.check(row["원문 주소"], row["인용한 문장"], today.isoformat(), fetch=watched)
+        reason = outcome["까닭"]
         if outcome["결과"] == verdicts.CITED:
             result = SAME
-        elif outcome["까닭"] == GONE:
-            result = CHANGED
+        elif reason == GONE and not failed:
+            result = CHANGED  # 페이지를 다 받았는데 문장이 없다
         else:
             result = NOT_CHECKED
-        found.append({"번호": number, "갈래": kind, "결과": result, "까닭": outcome["까닭"], "원문 주소": row["원문 주소"]})
+            if reason == GONE:  # 겉 틀은 받았는데 조문의 본문을 받지 못했다. 문장이 달라졌는지는 알 수 없다
+                reason = f"{NOT_RECEIVED} ({', '.join(failed)})"
+        found.append({"번호": number, "갈래": kind, "결과": result, "까닭": reason, "원문 주소": row["원문 주소"]})
     return found
 
 

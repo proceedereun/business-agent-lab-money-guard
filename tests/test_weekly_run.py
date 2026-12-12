@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import citations  # noqa: E402
 import home_acquisition_tax as home  # noqa: E402
 import overseas_stock_tax as tax  # noqa: E402
 import taxes  # noqa: E402
@@ -99,6 +100,47 @@ class ArticleCheckTest(unittest.TestCase):
         found = self.check(broken=(URL_ONE,))
         self.assertEqual([one["결과"] for one in found], [weekly.NOT_CHECKED, weekly.SAME])
         self.assertTrue(found[0]["까닭"])
+
+    FRAME = '<html><body><input name="lsiSeq" value="123456"><input name="efYd" value="20260101"><p>겉 틀에는 조문의 글이 없다.</p></body></html>'
+
+    def framed(self, body=None):
+        """겉 틀만 주는 주소. 조문의 글은 본문의 주소에 있다. body 가 None 이면 본문의 주소가 열리지 않는다."""
+        called = []
+
+        def fetch(url):
+            called.append(url)
+            if "lsInfoR.do" not in url:
+                return url, self.FRAME
+            if body is None:
+                raise OSError("본문을 받는 중에 끊겼다")
+            return url, body
+
+        return fetch, called
+
+    def test_a_page_whose_body_does_not_come_is_not_checked_rather_than_changed(self):
+        """사용자가 정함 (2026-12-12): 페이지를 받지 못했으면 "[조문 확인 못 함]", 받았는데 문장이 없으면 "[조문 달라짐]"."""
+        fetch, called = self.framed(body=None)
+        found = weekly.check_articles(ROWS, ["C01"], FIRST_DAY, fetch=fetch)
+        self.assertEqual(len(called), 2, "겉 틀과 본문을 한 번씩 받으려 했다")
+        self.assertEqual(found[0]["결과"], weekly.NOT_CHECKED)
+        self.assertIn("받지 못했다", found[0]["까닭"])
+        self.assertIn("OSError", found[0]["까닭"])
+
+    def test_a_body_that_comes_without_the_sentence_is_changed(self):
+        fetch, _ = self.framed(body=CHANGED)
+        found = weekly.check_articles(ROWS, ["C02"], FIRST_DAY, fetch=fetch)
+        self.assertEqual(found[0]["결과"], weekly.CHANGED)
+        fetch, _ = self.framed(body=PAGE)
+        self.assertEqual(weekly.check_articles(ROWS, ["C02"], FIRST_DAY, fetch=fetch)[0]["결과"], weekly.SAME)
+
+    def test_the_citation_check_used_for_verdicts_still_answers_as_before(self):
+        """가르는 것은 주간 실행의 대조뿐이다. 판정에 쓰는 인용 확인은 같은 경우에 지금까지와 같은 결과와 까닭을 낸다."""
+        fetch, _ = self.framed(body=None)
+        outcome = citations.check(URL_ONE, QUOTE_ONE, FIRST_DAY.isoformat(), fetch=fetch)
+        self.assertEqual((outcome["결과"], outcome["까닭"]), (verdicts.UNKNOWN, "인용한 문장이 그 페이지에 없다"))
+        outcome = citations.check(URL_ONE, QUOTE_ONE, FIRST_DAY.isoformat(), fetch=pages(broken=(URL_ONE,)))
+        self.assertEqual((outcome["결과"], outcome["까닭"]), (verdicts.UNKNOWN, "주소가 열리지 않는다 (OSError)"))
+        self.assertEqual(citations.check(URL_ONE, QUOTE_ONE, FIRST_DAY.isoformat(), fetch=pages())["결과"], verdicts.CITED)
 
     def test_a_claim_missing_from_the_verdict_file_is_not_checked(self):
         found = weekly.check_articles(ROWS, ["C01", "C77"], FIRST_DAY, fetch=pages())
