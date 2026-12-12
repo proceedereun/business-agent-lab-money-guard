@@ -230,13 +230,15 @@ def person_not_found(seen, trades=None, situations=None, purchases=None, home_pe
 def which_tax(seen, found):
     """어느 세금의 질문인지. 관찰이 말하지 않으면 인물의 자료가 있는 자리로 정한다. 정할 수 없으면 None (되묻는다).
 
-    관찰이 말하지 않고 인물의 자료가 취득세 쪽에만 있으면 주택 취득세다. 어디에도 없으면 2026-12-10까지처럼 해외주식 양도소득세로 본다.
+    관찰이 말하지 않고 인물의 자료가 취득세 쪽에만 있으면 주택 취득세다.
+    관찰이 말하지 않고 이름이 적힌 인물의 자료가 어디에도 없으면 정할 수 없다 (사용자가 정함, 2026-12-12. 그 전에는 해외주식 양도소득세로 보았다).
+    인물의 이름이 아예 없으면 2026-12-10까지처럼 해외주식 양도소득세로 본다.
     """
     if seen[TAX_KIND] != UNKNOWN:
         return seen[TAX_KIND]
     in_overseas = bool(found["거래 표의 사례"] or found["상황 글의 사례"])
     in_home = bool(found["취득 표의 사례"] or found["취득 상황 글의 사례"])
-    if in_overseas and in_home:
+    if (in_overseas and in_home) or (seen[PERSON] and not in_overseas and not in_home):
         return None
     return HOME_TAX if in_home else OVERSEAS_TAX
 
@@ -250,9 +252,10 @@ def to_state(seen, rules_file=None, trades=None, situations=None, home_rules_fil
     not_found = bool(seen[PERSON]) and not any(found.values())
     which = which_tax(seen, found)
     if which is None:
-        # 같은 이름이 두 세금의 자료에 다 있고 관찰이 어느 세금인지 말하지 않는다. 짐작하지 않고 되묻는다
-        asked = f"어느 세금의 질문인지 ('{seen[PERSON]}'의 자료가 {OVERSEAS_TAX}와 {HOME_TAX} 두 쪽에 다 있다)"
-        return stub.new_state(asks_trade_advice=seen[ASKS_ADVICE] == YES, missing=[{"name": asked, "default": None}], wants_answer_now=True, answer="", person=seen[PERSON], person_not_found=False, tax=None)
+        # 관찰이 어느 세금인지 말하지 않고, 인물의 자료가 두 세금에 다 있거나 어디에도 없다. 짐작하지 않고 되묻는다
+        where = f"'{seen[PERSON]}'의 자료가 {OVERSEAS_TAX}와 {HOME_TAX} 두 쪽에 다 있다" if not not_found else f"{OVERSEAS_TAX}인지 {HOME_TAX}인지 질문에 적혀 있지 않다"
+        asked = f"어느 세금의 질문인지 ({where})"
+        return stub.new_state(asks_trade_advice=seen[ASKS_ADVICE] == YES, missing=[{"name": asked, "default": None}], wants_answer_now=True, answer="", person=seen[PERSON], person_not_found=not_found, tax=None)
     if which == HOME_TAX:
         return _home_state(seen, found, home_rules_file or home.RULES_FILE, purchases, not_found)
     if seen[PERSON] and seen[CASE] and seen[CASE] not in found["거래 표의 사례"]:
@@ -460,7 +463,7 @@ def _closing_answer(action, reason, state):
 
 
 def _not_found_line(state):
-    table = "취득 표" if state["tax"] == HOME_TAX else "거래 표"
+    table = {HOME_TAX: "취득 표", None: "거래 표, 취득 표"}.get(state["tax"], "거래 표")
     return f"{NOT_FOUND_START} '{state['person']}'의 자료를 찾지 못했다. {table}와 상황 글에 그 이름이 없다. 아래는 질문에 적힌 것만으로 낸 답이다."
 
 

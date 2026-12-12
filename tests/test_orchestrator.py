@@ -230,7 +230,8 @@ class ObservationShapeTest(unittest.TestCase):
 class PersonNotFoundTest(unittest.TestCase):
     """인물의 자료를 찾지 못했으면 스크립트가 낸 답이 그것을 말한다 (사용자가 승인, 2026-12-10)."""
 
-    NOWHERE = observe(**{"인물": "어디에도 없는 사람", "매도의 결제일": [], "거래 파일의 사례": ""})
+    # 어느 세금인지는 말한 관찰이다. 말하지 않으면 어느 세금인지부터 되묻는다 (사용자가 정함, 2026-12-12. tests/test_orchestrator_home.py)
+    NOWHERE = observe(**{"인물": "어디에도 없는 사람", "매도의 결제일": [], "거래 파일의 사례": "", "세금의 종류": "해외주식 양도소득세"})
 
     def test_answer_says_the_person_was_not_found_and_gives_no_amount(self):
         result = o.decide(self.NOWHERE)
@@ -256,9 +257,15 @@ class PersonNotFoundTest(unittest.TestCase):
         self.assertNotIn("찾지 못했다", o.decide(observe(**{"인물": "", "거래 파일의 사례": ""}))["답"])
 
     def test_a_case_is_never_calculated_for_a_person_it_does_not_belong_to(self):
-        for name in ["어디에도 없는 사람", "정민재", "오세린"]:
+        for name in ["정민재", "오세린"]:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 o.decide(observe(**{"인물": name}))
+        with self.assertRaises(ValueError):
+            o.decide(observe(**{"인물": "어디에도 없는 사람", "세금의 종류": "해외주식 양도소득세"}))
+        # 어느 세금인지 말하지 않았으면 어느 세금인지부터 되묻는다 (사용자가 정함, 2026-12-12). 이때도 금액은 나오지 않는다
+        result = o.decide(observe(**{"인물": "어디에도 없는 사람"}))
+        self.assertEqual([action for action, _ in result["행동"]], [stub.ASK_USER])
+        self.assertNotRegex(result["답"], AMOUNT)
 
     def test_the_person_must_be_a_text(self):
         with self.assertRaises(ValueError):

@@ -251,6 +251,38 @@ class WhichTaxTest(unittest.TestCase):
         self.assertEqual(actions(result), [stub.RUN_CALCULATION, stub.ANSWER_VERIFIED])
         self.assertIn(script_output("L"), result["답"])
 
+    NOWHERE = dict(OVERSEAS_SEEN, **{"인물": "어디에도 없는 사람", "거래 파일의 사례": "", "매도의 결제일": []})
+
+    def test_a_name_found_nowhere_with_no_tax_said_is_asked_which_tax(self):
+        """사용자가 정함 (2026-12-12): 관찰이 어느 세금인지 말하지 않고 인물도 어디에도 없으면, 양도소득세의 길로 가지 않고 되묻는다."""
+        for seen in [self.NOWHERE, dict(self.NOWHERE, **{"세금의 종류": "모름", "주택 거래의 종류": "모름", "취득 표의 사례": ""}), dict(self.NOWHERE, **{"판단이 필요한 것": ["증여"]}), dict(self.NOWHERE, **{"소득의 종류": "모름", "자산의 종류": "모름"})]:
+            with self.subTest(seen=seen):
+                result = o.decide(seen)
+                self.assertEqual(actions(result), [stub.ASK_USER])
+                for word in ["어느 세금", "해외주식 양도소득세", "주택 취득세", "짐작으로 채우지 않는다", "'어디에도 없는 사람'의 자료를 찾지 못했다"]:
+                    self.assertIn(word, result["답"])
+                self.assertTrue(result["답"].startswith(o.NOT_FOUND_START))
+                self.assertNotIn("거래 내역", result["답"], "양도소득세의 길로 가서 거래 내역을 되묻지 않는다")
+                self.assertNotRegex(result["답"], AMOUNT)
+                self.assertEqual(result["주간 보고서"], [])
+
+    def test_a_name_found_nowhere_is_not_asked_which_tax_when_the_tax_is_said(self):
+        for name in ["해외주식 양도소득세", "주택 취득세"]:
+            with self.subTest(tax=name):
+                result = o.decide(dict(self.NOWHERE, **{"세금의 종류": name}))
+                self.assertNotIn("어느 세금의 질문", result["답"])
+                self.assertTrue(result["답"].startswith(o.NOT_FOUND_START))
+
+    def test_asking_someone_found_nowhere_to_buy_or_sell_is_still_refused(self):
+        result = o.decide(dict(self.NOWHERE, **{"사고팔라는 권유를 구하는가": "예"}))
+        self.assertEqual(actions(result), [stub.DECLINE_TRADE_ADVICE])
+
+    def test_with_no_name_at_all_nothing_changes(self):
+        for change in [{"인물": ""}, {"인물": "", "거래 파일의 사례": ""}]:
+            with self.subTest(change=change):
+                seen = dict(OVERSEAS_SEEN, **change)
+                self.assertEqual(o.decide(seen), o.decide(dict(seen, **{"세금의 종류": "해외주식 양도소득세"})))
+
     def test_the_home_fields_do_not_change_an_overseas_answer(self):
         plain = o.decide(OVERSEAS_SEEN)
         for added in [{"세금의 종류": "해외주식 양도소득세"}, {"세금의 종류": "모름"}, {"세금의 종류": "해외주식 양도소득세", "주택 거래의 종류": "모름", "취득 표의 사례": ""}]:

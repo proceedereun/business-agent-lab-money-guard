@@ -523,7 +523,7 @@ class PendingItemsTest(unittest.TestCase):
         self.assertEqual(len(pending_items.read(self.repo_file)), 1)
 
     def test_an_item_of_someone_who_is_not_a_sample_person_stays_out_of_the_repository(self):
-        self.run_script(self.seen(**{"인물": "표본에 없는 사람"}))
+        self.run_script(self.seen(**{"인물": "표본에 없는 사람", "세금의 종류": "해외주식 양도소득세"}))  # 세금을 말하지 않으면 되묻고 대기 항목이 없다
         self.run_script(self.seen(**{"인물": ""}))
         self.assertEqual(pending_items.read(self.repo_file), [])
         self.assertEqual(len(pending_items.read(self.private_file)), 2)
