@@ -60,6 +60,84 @@ class CommandTest(unittest.TestCase):
         self.assertIn("\npython3 scripts/orchestrator.py '", text)
 
 
+class GuardTest(unittest.TestCase):
+    """총괄이 돌릴 수 있는 셸 명령은 판단 스크립트 하나뿐이다 (사용자가 정함, 2026-12-12).
+
+    네 번째 실행에서 총괄이 grep을 한 번 돌렸고 거절되지 않았다. 정의 파일의 글이 아니라 기계로 막는다:
+    Claude Code가 셸 명령을 돌리기 전에 scripts/ask_guard.py 를 부르고, 이 코드가 막으면 명령은 돌지 않는다.
+    """
+
+    SEEN = json.dumps({"인물": "김하늘", "판단이 필요한 것": [], "세금의 종류": "모름"}, ensure_ascii=False)
+    GOOD = "python3 scripts/orchestrator.py '" + SEEN + "'"
+
+    def guard(self, command, tool="Bash", raw=None):
+        import subprocess
+
+        sent = json.dumps({"tool_name": tool, "tool_input": {"command": command}}, ensure_ascii=False) if raw is None else raw
+        return subprocess.run([sys.executable, str(ROOT / "scripts" / "ask_guard.py")], input=sent, capture_output=True, text=True)
+
+    def test_the_one_script_with_observations_is_let_through(self):
+        done = self.guard(self.GOOD)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_command_in_the_definition_is_let_through(self):
+        text = (ROOT / ".claude" / "agents" / "orchestrator.md").read_text(encoding="utf-8")
+        command = next(line for line in text.splitlines() if line.startswith("python3 scripts/orchestrator.py"))
+        self.assertEqual(self.guard(command).returncode, 0)
+
+    def test_any_other_command_is_stopped(self):
+        others = [
+            'grep -n "남궁석" wiki/sample-person/overseas-stock-trades.md',
+            "cat tests/expected/overseas-stock-tax.md",
+            "ls",
+            "python3 scripts/overseas_stock_tax.py",
+            "python3 scripts/orchestrator.py",
+            "python3 scripts/orchestrator.py --keep-pending '" + self.SEEN + "'",
+            "python3 -c 'print(1)'",
+            "python3 scripts/orchestrator.py 'not json'",
+            "python3 scripts/orchestrator.py '[1, 2]'",
+            self.GOOD + "; ls",
+            self.GOOD + " && cat docs/requirements.md",
+            self.GOOD + " | tee out.txt",
+            self.GOOD + " > out.txt",
+            self.GOOD + "\nls",
+            "ls; " + self.GOOD,
+            "cd /tmp && " + self.GOOD,
+            'python3 scripts/orchestrator.py "$(cat docs/requirements.md)"',
+            "python3 scripts/orchestrator.py '{}' `ls`",
+            "python3 scripts/orchestrator.py " + json.dumps('{"인물": "$(ls)"}', ensure_ascii=False),
+            "python3  scripts/../scripts/orchestrator.py '{}'",
+            "",
+        ]
+        for command in others:
+            with self.subTest(command=command):
+                done = self.guard(command)
+                self.assertEqual(done.returncode, 2, "막을 때는 끝난 값 2다. Claude Code가 그 명령을 돌리지 않는다")
+                self.assertIn("scripts/orchestrator.py", done.stderr)
+
+    def test_input_it_cannot_read_is_stopped_too(self):
+        for raw in ["", "not json", "[]", json.dumps({"tool_name": "Bash"}), json.dumps({"tool_name": "Bash", "tool_input": {"command": 3}})]:
+            with self.subTest(raw=raw):
+                self.assertEqual(self.guard("", raw=raw).returncode, 2)
+
+    def test_tools_that_are_not_the_shell_are_not_its_business(self):
+        self.assertEqual(self.guard("", tool="Read").returncode, 0)
+
+    def test_the_command_hands_the_guard_to_claude_code_for_every_shell_command(self):
+        command = ask.build_command("질문")
+        settings = json.loads(command[command.index("--settings") + 1])
+        hooks = settings["hooks"]["PreToolUse"]
+        self.assertEqual([one["matcher"] for one in hooks], ["Bash"])
+        run = hooks[0]["hooks"][0]
+        self.assertEqual(run["type"], "command")
+        self.assertIn(str(ROOT / "scripts" / "ask_guard.py"), run["command"])
+
+    def test_the_guard_reads_nothing_but_its_input(self):
+        source = (ROOT / "scripts" / "ask_guard.py").read_text(encoding="utf-8")
+        for word in ["open(", "expected", "subprocess", "os.system"]:
+            self.assertNotIn(word, source)
+
+
 class EnvironmentTest(unittest.TestCase):
     def test_no_api_key_reaches_claude_code(self):
         made = ask.build_env({"PATH": "/bin", "HOME": "/home/x", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_AUTH_TOKEN": "t", "CLAUDE_CODE_SESSION_ID": "s", "CLAUDECODE": "1"})

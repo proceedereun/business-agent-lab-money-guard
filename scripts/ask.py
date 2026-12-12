@@ -4,7 +4,9 @@
 (.claude/agents/orchestrator.md)를 그 실행의 에이전트로 쓴다 (--agent orchestrator).
 API 키를 쓰지 않는다. 키가 환경에 있어도 Claude Code에 넘기지 않는다.
 
-- 허락하는 도구는 둘이다: 파일 읽기, 그리고 판단 스크립트 한 명령. 그 밖의 것은 거절된다.
+- 허락하는 도구는 둘이다: 파일 읽기, 그리고 판단 스크립트 한 명령.
+- 셸 명령은 돌기 전에 문지기(scripts/ask_guard.py)를 거친다. 판단 스크립트에 관찰을 넘기는 명령 말고는 돌지 않는다.
+  허락 목록만으로는 읽기만 하는 명령(grep 등)이 거절되지 않았다 (2026-12-12의 네 번째 실행). 그래서 기계로 막는다.
 - 이 명령으로 부르면 대기 항목이 저절로 쌓인다. 총괄은 정의 파일의 명령대로 옵션 없이 판단 스크립트를
   돌리고, 판단 스크립트가 이 명령이 넣어 둔 환경 값을 보고 쌓는다. 사람이 관찰을 다시 넘기지 않는다.
 - 답은 Claude Code가 낸 글 그대로다. 이 코드는 답을 고치거나 만들지 않는다.
@@ -12,7 +14,9 @@ API 키를 쓰지 않는다. 키가 환경에 있어도 Claude Code에 넘기지
 쓰는 법: scripts/ask.sh "김하늘의 2026년 해외주식 양도소득세는 얼마야?"
 """
 
+import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +25,7 @@ import orchestrator
 
 ROOT = Path(__file__).resolve().parent.parent
 AGENT = "orchestrator"
+GUARD = ROOT / "scripts" / "ask_guard.py"
 ALLOWED_TOOLS = ["Read", "Bash(python3 scripts/orchestrator.py:*)"]
 TIMEOUT_SECONDS = 600
 # Claude Code에 넘기지 않는 환경 값: 키와 토큰, 그리고 다른 Claude Code 실행 안에서 불렸을 때 딸려 오는 값
@@ -30,7 +35,13 @@ USAGE = '쓰는 법: scripts/ask.sh "<질문 하나>"'
 
 def build_command(question):
     """Claude Code를 화면 없이 돌리는 명령. 질문은 글자 그대로 한 칸에 넣는다 (셸을 거치지 않는다)."""
-    return ["claude", "-p", question, "--agent", AGENT, "--output-format", "text", "--strict-mcp-config", "--allowedTools", *ALLOWED_TOOLS]
+    return ["claude", "-p", question, "--agent", AGENT, "--output-format", "text", "--strict-mcp-config", "--settings", guard_settings(), "--allowedTools", *ALLOWED_TOOLS]
+
+
+def guard_settings():
+    """Claude Code에 넘기는 설정: 셸 명령을 돌리기 전마다 문지기를 부른다. 문지기가 막으면 그 명령은 돌지 않는다."""
+    guard = {"type": "command", "command": "python3 " + shlex.quote(str(GUARD))}
+    return json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [guard]}]}})
 
 
 def build_env(environ=None):
