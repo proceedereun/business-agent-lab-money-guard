@@ -119,8 +119,8 @@
       {
         "번호": "C40",
         "갈래": "검증 통과",
-        "결과": "조문 확인 못 함",
-        "까닭": "주소가 열리지 않는다 (URLError)",
+        "결과": "그대로",
+        "까닭": "",
         "원문 주소": "https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=%EA%B5%AD%EA%B3%A0%EA%B8%88+%EA%B4%80%EB%A6%AC%EB%B2%95&mode=4&lsClsCd=L&joNo=004700000"
       },
       {
