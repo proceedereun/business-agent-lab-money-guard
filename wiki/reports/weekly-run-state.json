@@ -1,85 +1,181 @@
 {
   "설명": "주간 실행(scripts/weekly.sh)이 쓰는 상태 파일이다. 손으로 고치지 않는다. 영상은 제목, 링크, 올라온 시각만 있다.",
-  "실행한 날": "2026-12-10",
+  "실행한 날": "2026-12-12",
   "조문 대조": {
-    "확인한 날": "2026-12-10",
+    "확인한 날": "2026-12-12",
     "결과": [
       {
         "번호": "C01",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/lsLinkProc.do?lsNm=소득세법&joNo=011000&mode=11&lnkJoNo="
       },
       {
         "번호": "C02",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=소득세법&joNo=010300000&chrClsCd=010202&mode=11"
       },
       {
         "번호": "C03",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://law.go.kr/LSW/lsLawLinkInfo.do?lsJoLnkSeq=1000383716&chrClsCd=010202"
       },
       {
         "번호": "C04",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=지방세법&lsClsCd=L&joNo=010303&mode=11"
       },
       {
         "번호": "C06",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/lsLinkProc.do?lsNm=소득세법&joNo=009200&mode=11&lsClsCd=L&joLnkStr="
       },
       {
         "번호": "C08",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/LSW/lsLawLinkInfo.do?lsJoLnkSeq=1000820453&chrClsCd=010202"
       },
       {
         "번호": "C11",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/LSW/lsLawLinkInfo.do?lsJoLnkSeq=1000820453&chrClsCd=010202"
       },
       {
         "번호": "C20",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/lsLinkProc.do?lsNm=소득세법&joNo=009702&mode=11&lsClsCd=JO"
       },
       {
         "번호": "C27",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=소득세법시행령&efYd=20261203&lsClsCd=L&mode=11&joNo=016200"
       },
       {
         "번호": "C28",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/LSW/lsInfoR.do?lsiSeq=280405&efYd=20260701&chrClsCd=010202"
       },
       {
         "번호": "C29",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=국고금관리법&chrClsCd=010202&mode=11&joNo=004700&lsClsCd=L"
       },
       {
         "번호": "C31",
+        "갈래": "검증 통과",
         "결과": "그대로",
         "까닭": "",
         "원문 주소": "https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1026638199"
+      },
+      {
+        "번호": "C32",
+        "갈래": "검증 통과",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=%EC%A7%80%EB%B0%A9%EC%84%B8%EB%B2%95&lsClsCd=L&joNo=001003&mode=11&lnkJoNo=undefined"
+      },
+      {
+        "번호": "C33",
+        "갈래": "검증 통과",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1021846727"
+      },
+      {
+        "번호": "C35",
+        "갈래": "검증 통과",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1021846727"
+      },
+      {
+        "번호": "C36",
+        "갈래": "검증 통과",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://www.law.go.kr/LSW/lsLawLinkInfo.do?lsJoLnkSeq=1000903282&chrClsCd=010202"
+      },
+      {
+        "번호": "C40",
+        "갈래": "검증 통과",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=%EA%B5%AD%EA%B3%A0%EA%B8%88+%EA%B4%80%EB%A6%AC%EB%B2%95&mode=4&lsClsCd=L&joNo=004700000"
+      },
+      {
+        "번호": "C41",
+        "갈래": "검증 통과",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://www.law.go.kr/LSW/lsInfoR.do?lsiSeq=276079&efYd=20260102&chrClsCd=010202&urlMode=lsInfoP&ancYnChk=0"
+      },
+      {
+        "번호": "C42",
+        "갈래": "검증 통과",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://www.law.go.kr/lsLawLinkInfo.do?lsJoLnkSeq=1000213281&chrClsCd=010202"
+      },
+      {
+        "번호": "C46",
+        "갈래": "검증 통과",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://www.law.go.kr/lsLinkProc.do?lsNm=%EC%A7%80%EB%B0%A9%EC%84%B8%ED%8A%B9%EB%A1%80%EC%A0%9C%ED%95%9C%EB%B2%95&joNo=003603001&mode=10"
+      },
+      {
+        "번호": "C34",
+        "갈래": "교차 확인",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://www.law.go.kr/lsLawLinkInfo.do?lsJoLnkSeq=1000225659&chrClsCd=010202"
+      },
+      {
+        "번호": "C37",
+        "갈래": "교차 확인",
+        "결과": "대조하지 못함",
+        "까닭": "판정 파일의 기록: 연구가 인용한 문장이 처음부터 그 페이지에서 글자 그대로 확인되지 않았다. 다시 받아 보지 않았다",
+        "원문 주소": "https://www.law.go.kr/LSW/lsLinkCommonInfo.do?lsJoLnkSeq=1001425853&chrClsCd=010202&ancYnChk="
+      },
+      {
+        "번호": "C38",
+        "갈래": "교차 확인",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://www.law.go.kr/LSW/lsLawLinkInfo.do?lsJoLnkSeq=1000143834&lsId=001569&chrClsCd=010202"
+      },
+      {
+        "번호": "C39",
+        "갈래": "교차 확인",
+        "결과": "그대로",
+        "까닭": "",
+        "원문 주소": "https://www.law.go.kr/lsLinkProc.do?lsClsCd=L&mode=11&lsNm=주택법&joNo=000200&efYd=20261210"
       }
     ]
   },
   "영상": {
-    "확인한 날": "2026-12-10",
+    "확인한 날": "2026-12-12",
     "채널": {
       "UCxG-WFQqKbV49KIs5S9T0wA": {
         "이름": "한국투자증권 연금",
@@ -270,15 +366,75 @@
             "링크": "https://www.youtube.com/shorts/3x6VakmsZvo",
             "올라온 시각": "2026-12-06T09:00:38+00:00",
             "처음 본 날": "2026-12-10"
+          },
+          "_BU9J7LCkIs": {
+            "제목": "비행기 안 타도 되는 서울 1시간 휴양지 | 절세미녀",
+            "링크": "https://www.youtube.com/shorts/_BU9J7LCkIs",
+            "올라온 시각": "2026-12-12T03:00:01+00:00",
+            "처음 본 날": "2026-12-12"
+          },
+          "skToiheJAXA": {
+            "제목": "55세부터 연금 1만 원씩 받는 이유, 이거 모르시는 분들 은근 많습니다 | 절세미녀",
+            "링크": "https://www.youtube.com/watch?v=skToiheJAXA",
+            "올라온 시각": "2026-12-11T09:20:06+00:00",
+            "처음 본 날": "2026-12-12"
+          },
+          "1j-nb2d3nlM": {
+            "제목": "취업한 딸에게 5천만 원 줬더니 7년 뒤 6억 6천이 됐습니다 | 절세미녀",
+            "링크": "https://www.youtube.com/shorts/1j-nb2d3nlM",
+            "올라온 시각": "2026-12-11T09:00:29+00:00",
+            "처음 본 날": "2026-12-12"
+          },
+          "MDL4jEtX_-g": {
+            "제목": "악재에도 안 떨어지면 바닥? 주식 바닥과 꼭지 신호 딱 2가지 | 절세미녀",
+            "링크": "https://www.youtube.com/shorts/MDL4jEtX_-g",
+            "올라온 시각": "2026-12-11T05:00:24+00:00",
+            "처음 본 날": "2026-12-12"
           }
         }
       }
     },
-    "새 영상": [],
-    "첫 실행인 채널": [
-      "한국투자증권 연금",
-      "세금전문회계사 김희연"
+    "새 영상": [
+      {
+        "채널": "세금전문회계사 김희연",
+        "영상": "_BU9J7LCkIs",
+        "제목": "비행기 안 타도 되는 서울 1시간 휴양지 | 절세미녀",
+        "링크": "https://www.youtube.com/shorts/_BU9J7LCkIs",
+        "올라온 시각": "2026-12-12T03:00:01+00:00",
+        "처음 본 날": "2026-12-12"
+      },
+      {
+        "채널": "세금전문회계사 김희연",
+        "영상": "skToiheJAXA",
+        "제목": "55세부터 연금 1만 원씩 받는 이유, 이거 모르시는 분들 은근 많습니다 | 절세미녀",
+        "링크": "https://www.youtube.com/watch?v=skToiheJAXA",
+        "올라온 시각": "2026-12-11T09:20:06+00:00",
+        "처음 본 날": "2026-12-12"
+      },
+      {
+        "채널": "세금전문회계사 김희연",
+        "영상": "1j-nb2d3nlM",
+        "제목": "취업한 딸에게 5천만 원 줬더니 7년 뒤 6억 6천이 됐습니다 | 절세미녀",
+        "링크": "https://www.youtube.com/shorts/1j-nb2d3nlM",
+        "올라온 시각": "2026-12-11T09:00:29+00:00",
+        "처음 본 날": "2026-12-12"
+      },
+      {
+        "채널": "세금전문회계사 김희연",
+        "영상": "MDL4jEtX_-g",
+        "제목": "악재에도 안 떨어지면 바닥? 주식 바닥과 꼭지 신호 딱 2가지 | 절세미녀",
+        "링크": "https://www.youtube.com/shorts/MDL4jEtX_-g",
+        "올라온 시각": "2026-12-11T05:00:24+00:00",
+        "처음 본 날": "2026-12-12"
+      }
     ],
-    "확인 못 한 채널": []
+    "정한 영상": [],
+    "첫 실행인 채널": [],
+    "확인 못 한 채널": [
+      {
+        "채널": "한국투자증권 연금",
+        "까닭": "HTTPError: HTTP Error 503: Service Unavailable"
+      }
+    ]
   }
 }

@@ -20,8 +20,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import claims  # noqa: E402
+import home_acquisition_tax as home  # noqa: E402
 import overseas_stock_tax as tax  # noqa: E402
+import taxes  # noqa: E402
 import verdicts  # noqa: E402
 import weekly  # noqa: E402
 import weekly_report as report  # noqa: E402
@@ -41,6 +42,12 @@ ROWS = [
     {"번호": "C03", "원문 주소": URL_TWO, "인용한 문장": "규칙 문서에 올라가지 않은 주장의 문장은 받아 보지 않는다는 것을 본다.", "최종 판정": "통과", "표시": ""},
 ]
 IN_RULES = ["C01", "C02"]
+# 교차 확인의 주장 둘. C81은 판정 파일의 표시로 보아 처음부터 글자 대조가 되지 않던 주장이다
+OUTSIDE_ROWS = [
+    {"번호": "C80", "원문 주소": URL_ONE, "인용한 문장": QUOTE_ONE, "최종 판정": "판정 대기", "표시": "실행 기록: 깨끗함; 연구와 검토의 판정이 다름"},
+    {"번호": "C81", "원문 주소": URL_TWO, "인용한 문장": QUOTE_TWO, "최종 판정": "판정 대기", "표시": "실행 기록: 깨끗함; 연구 인용 확인 못 함: 인용한 문장이 그 페이지에 없다; 연구와 검토의 판정이 다름"},
+]
+OUTSIDE = ["C80", "C81"]
 CHANNELS = {"UCfake000000000000000000": "지어낸 채널"}
 
 
@@ -89,8 +96,46 @@ class ArticleCheckTest(unittest.TestCase):
         found = weekly.check_articles(ROWS, ["C01", "C77"], FIRST_DAY, fetch=pages())
         self.assertEqual([(one["번호"], one["결과"]) for one in found], [("C01", weekly.SAME), ("C77", weekly.NOT_CHECKED)])
 
-    def test_the_real_list_is_the_claims_in_the_rule_document(self):
-        self.assertEqual(weekly.claims_in_rules(), list(tax.read_basis()[tax.FROM_CLAIM]))
+    def test_the_real_list_is_the_claims_in_the_two_rule_documents_and_the_cross_checked_four(self):
+        """사용자가 정함 (2026-12-12): 취득세 규칙 문서에 올라간 주장과 교차 확인 넷도 본다."""
+        overseas, home_tax = list(tax.read_basis()[tax.FROM_CLAIM]), list(tax.read_basis(home.RULES_FILE)[tax.FROM_CLAIM])
+        self.assertTrue(overseas and home_tax)
+        self.assertEqual(weekly.claims_in_rules(), overseas + home_tax)
+        self.assertEqual(weekly.cross_checked(), ["C34", "C37", "C38", "C39"])
+        rows = {row["번호"]: row for row in report.read_verdicts()}
+        for number in weekly.claims_in_rules() + weekly.cross_checked():
+            self.assertIn(number, rows)
+
+    def test_which_cross_checked_claim_cannot_be_compared_is_told_by_the_verdict_file(self):
+        called = []
+
+        def fetch(url):
+            called.append(url)
+            return url, PAGE
+
+        found = weekly.check_articles(report.read_verdicts(), [], FIRST_DAY, fetch=fetch, outside=weekly.cross_checked())
+        cannot = [one["번호"] for one in found if one["결과"] == weekly.NO_TEXT]
+        rows = {row["번호"]: row for row in report.read_verdicts()}
+        self.assertEqual(cannot, [number for number in weekly.cross_checked() if "연구 인용 확인 못 함" in rows[number]["표시"]])
+        self.assertEqual(cannot, ["C37"])
+        self.assertNotIn(rows["C37"]["원문 주소"], called)  # 받아 보지 않는다
+
+    def test_a_cross_checked_claim_that_never_matched_is_written_down_and_not_fetched(self):
+        called = []
+
+        def fetch(url):
+            called.append(url)
+            return url, CHANGED
+
+        found = weekly.check_articles(ROWS + OUTSIDE_ROWS, IN_RULES, FIRST_DAY, fetch=fetch, outside=OUTSIDE)
+        self.assertEqual([(one["번호"], one["갈래"], one["결과"]) for one in found][2:], [("C80", weekly.CROSS, weekly.SAME), ("C81", weekly.CROSS, weekly.NO_TEXT)])
+        self.assertEqual(called.count(URL_TWO), 1)  # C02 한 번뿐이다. C81은 받지 않았다
+        self.assertTrue(found[3]["까닭"])
+
+    def test_the_same_mark_on_a_claim_in_the_rule_document_does_not_skip_the_check(self):
+        rows = [{**ROWS[0], "표시": "연구 인용 확인 못 함: 지어낸 글"}, ROWS[1]]
+        found = weekly.check_articles(rows, IN_RULES, FIRST_DAY, fetch=pages())
+        self.assertEqual([one["결과"] for one in found], [weekly.SAME, weekly.SAME])
 
 
 class FeedTest(unittest.TestCase):
@@ -129,8 +174,22 @@ class FeedTest(unittest.TestCase):
         state = weekly.check_videos(state, NEXT_DAY, CHANNELS, fetch=feeds(FEED_LATER))
         again = weekly.check_videos(state, NEXT_DAY, CHANNELS, fetch=feeds(FEED_LATER))
         self.assertEqual([one["영상"] for one in again["새 영상"]], ["fakenew0002", "fakenew0001"])
-        later = weekly.check_videos(again, date(2026, 12, 24), CHANNELS, fetch=feeds(FEED_LATER))
-        self.assertEqual(later["새 영상"], [])
+
+    def test_new_videos_stay_on_later_runs_until_they_are_marked_decided(self):
+        """사용자가 정함 (2026-12-12): 새 영상은 주장을 뽑을지 사용자가 정할 때까지 할 일에 남긴다."""
+        state = weekly.check_videos({}, FIRST_DAY, CHANNELS, fetch=feeds())
+        state = weekly.check_videos(state, NEXT_DAY, CHANNELS, fetch=feeds(FEED_LATER))
+        later = weekly.check_videos(state, date(2026, 12, 24), CHANNELS, fetch=feeds(FEED_LATER))
+        self.assertEqual([one["영상"] for one in later["새 영상"]], ["fakenew0002", "fakenew0001"])
+        self.assertEqual({one["처음 본 날"] for one in later["새 영상"]}, {"2026-12-17"})
+        offline = weekly.check_videos(later, date(2026, 12, 31), CHANNELS, fetch=feeds(fail=True))
+        self.assertEqual(len(offline["새 영상"]), 2)
+
+    def test_a_state_written_before_december_12_is_still_read(self):
+        old = {"확인한 날": "2026-12-17", "채널": {}, "새 영상": [{"채널": "지어낸 채널", "영상": "fakenew0009", "제목": "지어낸 영상", "링크": "https://www.youtube.com/watch?v=fakenew0009", "올라온 시각": "2026-12-12T09:00:00+00:00"}], "첫 실행인 채널": [], "확인 못 한 채널": []}
+        state = weekly.check_videos(old, date(2026, 12, 24), {}, fetch=feeds())
+        self.assertEqual([(one["영상"], one["처음 본 날"]) for one in state["새 영상"]], [("fakenew0009", "2026-12-17")])
+        self.assertEqual(state["정한 영상"], [])
 
     def test_a_feed_that_cannot_be_read_is_written_down_and_nothing_is_forgotten(self):
         state = weekly.check_videos({}, FIRST_DAY, CHANNELS, fetch=feeds())
@@ -151,11 +210,70 @@ class RunTest(unittest.TestCase):
         self.reports = Path(self.folder.name)
         self.state_file = self.reports / "weekly-run-state.json"
 
-    def run_week(self, day, page_fetch, feed_fetch):
+    def run_week(self, day, page_fetch, feed_fetch, outside=None):
         out = io.StringIO()
         with redirect_stdout(out):
-            weekly.run(day, verdict_rows=ROWS, in_rules=IN_RULES, channels=CHANNELS, page_fetch=page_fetch, feed_fetch=feed_fetch, state_file=self.state_file, reports=self.reports)
+            weekly.run(day, verdict_rows=ROWS + OUTSIDE_ROWS, in_rules=IN_RULES, channels=CHANNELS, page_fetch=page_fetch, feed_fetch=feed_fetch, state_file=self.state_file, reports=self.reports, outside=outside)
         return out.getvalue(), (self.reports / f"{day.isoformat()}-weekly-report.md").read_text(encoding="utf-8")
+
+    def decided(self, *arguments, day=date(2026, 12, 18)):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            weekly.main(["decided", *arguments], today=day, state_file=self.state_file, reports=self.reports)
+        return out.getvalue()
+
+    def test_a_cross_checked_claim_that_cannot_be_compared_is_noted_and_never_goes_up_as_a_thing_to_do(self):
+        said, text = self.run_week(FIRST_DAY, pages(page=CHANGED), feeds(), outside=OUTSIDE)
+        lines = numbered(text)
+        self.assertEqual(len([line for line in lines if "[조문 달라짐]" in line]), 1)
+        self.assertEqual(len([line for line in lines if "[조문 확인 못 함]" in line]), 0)
+        self.assertNotIn("C81", "".join(line for line in lines if "[조문" in line))
+        self.assertIn("C02", next(line for line in lines if "[조문 달라짐]" in line))
+        notes = text.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
+        line = next(line for line in notes.splitlines() if "조문 대조를 하지 못하는 주장 1개" in line)
+        self.assertIn("C81", line)
+        self.assertIn("4개 가운데 2개가 그대로", notes)
+        self.assertIn("올라간 주장 2개와 저장소 밖 교차 확인의 주장 2개", notes)
+        self.assertIn("대조하지 못함", said)
+
+    def test_marking_new_videos_decided_takes_them_off_the_things_to_do_and_writes_a_report_for_that_day(self):
+        self.run_week(FIRST_DAY, pages(), feeds())
+        _, before = self.run_week(NEXT_DAY, pages(), feeds(FEED_LATER))
+        listed = self.decided()
+        self.assertIn("fakenew0001", listed)
+        self.assertEqual(json.loads(self.state_file.read_text(encoding="utf-8"))["영상"]["정한 영상"], [])  # 보기만 해서는 바뀌지 않는다
+        self.decided("fakenew0001")
+        state = json.loads(self.state_file.read_text(encoding="utf-8"))
+        self.assertEqual([one["영상"] for one in state["영상"]["새 영상"]], ["fakenew0002"])
+        self.assertEqual([(one["영상"], one["정한 날"]) for one in state["영상"]["정한 영상"]], [("fakenew0001", "2026-12-18")])
+        text = (self.reports / "2026-12-18-weekly-report.md").read_text(encoding="utf-8")
+        self.assertEqual(len([line for line in numbered(text) if "[새 영상] 1개" in line]), 1)
+        self.assertEqual((self.reports / "2026-12-17-weekly-report.md").read_text(encoding="utf-8"), before)  # 지난 보고서는 그대로다
+        self.decided("all", "2026-12-19")
+        text = (self.reports / "2026-12-19-weekly-report.md").read_text(encoding="utf-8")
+        self.assertEqual([line for line in numbered(text) if "[새 영상]" in line], [])
+        self.assertEqual(len(numbered(text)), len(numbered(before)) - 1)
+        _, later = self.run_week(date(2026, 12, 24), pages(), feeds(FEED_LATER))
+        self.assertEqual([line for line in numbered(later) if "[새 영상]" in line], [])  # 정한 영상은 다시 올라오지 않는다
+
+    def test_new_videos_not_marked_are_still_a_thing_to_do_next_week(self):
+        self.run_week(FIRST_DAY, pages(), feeds())
+        self.run_week(NEXT_DAY, pages(), feeds(FEED_LATER))
+        _, later = self.run_week(date(2026, 12, 24), pages(), feeds(FEED_LATER))
+        self.assertEqual(len([line for line in numbered(later) if "[새 영상] 2개" in line]), 1)
+        self.assertIn("scripts/weekly.sh decided", later)
+
+    def test_marking_a_video_that_is_not_waiting_changes_nothing(self):
+        self.run_week(FIRST_DAY, pages(), feeds())
+        self.run_week(NEXT_DAY, pages(), feeds(FEED_LATER))
+        before = self.state_file.read_text(encoding="utf-8")
+        for arguments in (["fakeold0001"], ["fakenew0001", "없는영상"]):
+            with self.subTest(arguments=arguments), self.assertRaises(SystemExit):
+                self.decided(*arguments)
+        self.assertEqual(self.state_file.read_text(encoding="utf-8"), before)
+        self.decided("all")
+        with self.assertRaises(SystemExit):
+            self.decided("all")
 
     def test_a_quiet_first_week_adds_nothing_to_do(self):
         said, text = self.run_week(FIRST_DAY, pages(), feeds())
@@ -204,7 +322,8 @@ class RunTest(unittest.TestCase):
         self.assertIn("못", said)
 
     def test_the_run_changes_neither_the_rule_document_nor_the_verdicts(self):
-        watched = [tax.RULES_FILE, verdicts.VERDICT_FILE, verdicts.INPUT_FILE]
+        watched = [path for one in taxes.TAXES for path in (one.rules_file, one.verdict_file, one.input_file)]
+        self.assertEqual(len(watched), 6)
         before = [path.read_bytes() for path in watched]
         self.run_week(FIRST_DAY, pages(page=CHANGED), feeds())
         self.assertEqual([path.read_bytes() for path in watched], before)
@@ -227,14 +346,31 @@ class ShapeTest(unittest.TestCase):
         for word in ["claude", "codex", "expected", "requirements", "subprocess"]:
             self.assertNotIn(word, source)
 
-    def test_the_state_file_in_the_repository_matches_the_latest_report(self):
+    def test_the_state_file_in_the_repository_is_not_newer_than_the_latest_report(self):
         state = weekly.read_state()
         if not state:
             self.skipTest("주간 실행을 아직 돌린 적이 없다")
         latest = sorted(report.REPORTS.glob("*" + report.FILE_END))[-1]
-        self.assertEqual(latest.name[:10], state["실행한 날"])
+        self.assertLessEqual(state["실행한 날"], latest.name[:10])
         checked = [one["번호"] for one in state["조문 대조"]["결과"]]
-        self.assertEqual(checked, weekly.claims_in_rules())
+        self.assertEqual(len(checked), len(set(checked)))
+
+    def test_claims_put_into_a_rule_document_after_the_last_run_do_not_break_anything_and_the_report_says_so(self):
+        """규칙 문서에 주장을 올릴 때마다 상태 파일이 어긋나 테스트가 떨어지던 것 (2026-12-12에 고침).
+
+        상태 파일은 그때 본 주장을 적은 기록이다. 그 뒤에 규칙 문서에 올라간 주장은 보고서가 "아직 대조하지 않았다"고 말한다.
+        """
+        now = weekly.claims_in_rules() + weekly.cross_checked()
+        old = {"실행한 날": "2026-12-10", "조문 대조": {"확인한 날": "2026-12-10", "결과": [{"번호": number, "결과": weekly.SAME, "까닭": "", "원문 주소": ""} for number in now[:-3]]}, "영상": {}}
+        text = report.render(today=FIRST_DAY, weekly=old)
+        notes = text.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
+        line = next(line for line in notes.splitlines() if "아직 대조하지 않았다" in line)
+        self.assertIn("3개", line)
+        for number in now[-3:]:
+            self.assertIn(number, line)
+        self.assertEqual(numbered(text), numbered(report.render(today=FIRST_DAY, weekly={})))
+        full = dict(old, **{"조문 대조": {"확인한 날": "2026-12-10", "결과": [{"번호": number, "결과": weekly.SAME, "까닭": "", "원문 주소": ""} for number in now]}})
+        self.assertNotIn("아직 대조하지 않았다", report.render(today=FIRST_DAY, weekly=full))
 
 
 if __name__ == "__main__":

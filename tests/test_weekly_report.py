@@ -17,11 +17,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import claims  # noqa: E402
+import home_acquisition_tax as home  # noqa: E402
 import orchestrator as o  # noqa: E402
 import overseas_stock_tax as tax  # noqa: E402
 import pending_items  # noqa: E402
 import sample_person  # noqa: E402
+import taxes  # noqa: E402
 import verdicts  # noqa: E402
 import weekly_report as report  # noqa: E402
 
@@ -30,7 +31,42 @@ FIRST_LINE = r"^# 이번 주 내가 할 일 (\d+)건$"
 
 
 def rows():
-    return claims.read_claims(verdicts.VERDICT_FILE.name)
+    """두 세금의 판정 파일의 줄 모두."""
+    return report.read_verdicts()
+
+
+def cross_checked():
+    """취득세 규칙 문서의 「저장소 밖 교차 확인 (사용자가 정함)」 표에 있는 주장."""
+    return list(home.read_outside())
+
+
+def waiting_claims():
+    """판정 대기나 확인 못 함인 주장 가운데 교차 확인의 한 건으로 묶이지 않는 것."""
+    return [row["번호"] for row in rows() if row["최종 판정"] in (verdicts.WAITING, verdicts.UNKNOWN) and row["번호"] not in cross_checked()]
+
+
+def late_claims():
+    """계산 스크립트의 출력에서 테스트가 따로 모은 것: "취득일보다 뒤에 시행된 판으로 확인함" 표시가 붙은 주장."""
+    found = []
+    for answer in home.answer_cases().values():
+        for one in answer["금액"].values():
+            for mark in one["표시"]:
+                number = re.match(rf"{re.escape(home.LATE_MARK)}: (C\d\d) ", mark)
+                if number and number.group(1) not in found:
+                    found.append(number.group(1))
+    return found
+
+
+def articles_still_unverified():
+    """양도소득세 계산 스크립트가 '조문 확인, 연구·검토 전' 갈래로 쓰는 조문 가운데, 그 조문의 주장이 판정 대기로 세어지지 않은 것."""
+    used = list(dict.fromkeys(key for needs in tax.NEEDS.values() for where, key in needs if where == tax.FROM_ARTICLE))
+    overseas = [row for row in rows() if row["세금"] == taxes.OVERSEAS.name]
+    left = []
+    for name in used:
+        numbers = [row["번호"] for row in overseas if name in row["근거 조문"]]
+        if not any(number in waiting_claims() for number in numbers):
+            left.append((name, numbers))
+    return left
 
 
 def first_screen(text):
@@ -52,8 +88,11 @@ def marks_table(text):
     return found
 
 
-def wanted_marks(verdict_rows):
-    """판정 파일에서 테스트가 따로 모은 것: 통과한 주장에 붙은 "다시 확인할 항목" 표시와 그 주장 번호."""
+def wanted_marks(verdict_rows, with_late=True):
+    """판정 파일에서 테스트가 따로 모은 것: 통과한 주장에 붙은 "다시 확인할 항목" 표시와 그 주장 번호.
+
+    계산 스크립트가 붙인 "취득일보다 뒤에 시행된 판으로 확인함"도 한 줄로 든다 (사용자가 정함, 2026-12-12).
+    """
     wanted = {}
     for row in verdict_rows:
         if row["최종 판정"] != verdicts.PASS:
@@ -63,6 +102,8 @@ def wanted_marks(verdict_rows):
                 numbers = wanted.setdefault(mark.split(":")[0].split(" (")[0].strip(), [])
                 if row["번호"] not in numbers:
                     numbers.append(row["번호"])
+    if with_late and late_claims():
+        wanted[home.LATE_MARK] = late_claims()
     return wanted
 
 
@@ -98,12 +139,53 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertIn(report.NOTES_TITLE, self.text)
         self.assertLess(self.text.index(report.NOTES_TITLE), self.text.index(report.DETAILS_TITLE))
 
-    def test_every_claim_waiting_for_a_verdict_is_in_the_report(self):
+    def test_the_second_line_names_both_taxes(self):
+        second = [line for line in self.text.splitlines() if line.strip()][1]
+        self.assertIn("2026-12-10 주간 보고서", second)
+        self.assertIn(taxes.OVERSEAS.name, second)
+        self.assertIn(taxes.HOME.name, second)
+
+    def test_every_claim_waiting_for_a_verdict_is_in_the_report_exactly_once(self):
         waiting = [row["번호"] for row in rows() if row["최종 판정"] in (verdicts.WAITING, verdicts.UNKNOWN)]
         self.assertTrue(waiting, "판정 파일에 판정 대기가 하나도 없다. 이 테스트가 아무것도 보지 못한다")
+        self.assertTrue({row["세금"] for row in rows() if row["번호"] in waiting} == {taxes.OVERSEAS.name, taxes.HOME.name})
         for number in waiting:
             with self.subTest(number=number):
-                self.assertEqual(len([line for line in numbered(self.text) if re.search(rf"주장 {number}\b", line)]), 1)
+                self.assertEqual(len([line for line in numbered(self.text) if re.search(rf"\b{number}\b", line)]), 1, "같은 주장을 두 건으로 세지 않는다")
+
+    def test_the_four_cross_checked_claims_are_one_item(self):
+        """사용자가 정함 (2026-12-12): "저장소 밖 교차 확인"에 기댄 주장은 한 건으로 묶는다. 사용자가 원문을 직접 볼 것."""
+        four = cross_checked()
+        self.assertEqual(four, ["C34", "C37", "C38", "C39"])
+        lines = [line for line in numbered(self.text) if "[교차 확인]" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(re.findall(r"C\d\d", lines[0]), four)
+        self.assertIn("원문을 직접 본다", lines[0])
+        for number in four:
+            self.assertEqual(len([line for line in numbered(self.text) if number in line]), 1)
+        self.assertEqual([line for line in numbered(self.text) if "[판정 대기]" in line and any(number in line for number in four)], [])
+        details = self.text.split(report.DETAILS_TITLE)[1]
+        for number, row in home.read_outside().items():
+            self.assertIn(row["확인한 조문과 판"], details)
+
+    def test_a_cross_checked_claim_that_stops_waiting_is_still_in_the_one_item_only(self):
+        changed = [{**row, "최종 판정": verdicts.PASS, "표시": "실행 기록: 깨끗함"} if row["번호"] == "C38" else row for row in rows()]
+        more = report.render(verdict_rows=changed, today=DAY)
+        self.assertEqual(count_in_first_line(more), count_in_first_line(self.text))
+        self.assertEqual(len([line for line in numbered(more) if "C38" in line]), 1)
+
+    def test_one_tax_accountant_item_per_person_however_many_reasons(self):
+        """사용자가 정함 (2026-12-12): 세무사 확인은 인물마다 한 건이다."""
+        people = list(dict.fromkeys(one["인물"] for one in pending_items.read() if one["대기 항목"].startswith("세무사 확인 필요") and not one.get("끝난 날")))
+        self.assertEqual(people, ["오세린", "윤태경", "배소윤", "임재현"])
+        lines = [line for line in numbered(self.text) if "[세무사 확인]" in line]
+        self.assertEqual([line.split("] ")[1].split(" — ")[0] for line in lines], people)
+        pending = pending_items.read() + [{"날짜": "2026-12-12", "인물": "배소윤", "사례": "", "대기 항목": "세무사 확인 필요: 명의", "행동": o.stub.HAND_OFF}]
+        more = report.render(pending=pending, today=DAY)
+        self.assertEqual(count_in_first_line(more), count_in_first_line(self.text))
+        line = next(line for line in numbered(more) if "배소윤" in line)
+        self.assertIn("생애 처음", line)
+        self.assertIn("명의", line)
 
     def test_every_case_handed_to_a_tax_accountant_is_in_the_report(self):
         table = sample_person.read_table(ROOT / "docs" / "requirements.md", "사례")
@@ -136,8 +218,19 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertGreater(len(wanted), 1, "판정 파일에 표시가 둘 이상 있어야 이 테스트가 뜻이 있다")
         lines = [line for line in numbered(self.text) if "[다시 확인]" in line]
         self.assertEqual(len(lines), 1, "표시가 몇 가지든 한 건이다")
-        self.assertRegex(lines[0], rf"^\d+\. \[다시 확인\] 통과한 주장에 붙은 표시 {len(wanted)}가지 \(아래 표\)$")
-        self.assertNotRegex(self.screen, r"C\d\d.*C\d\d", "표시별 주장 번호는 첫 화면이 아니라 아래 표에 둔다")
+        self.assertRegex(lines[0], rf"^\d+\. \[다시 확인\] 주장에 붙은 표시 {len(wanted)}가지 \(아래 표\)$")
+        self.assertNotRegex(lines[0], r"C\d\d", "표시별 주장 번호는 첫 화면이 아니라 아래 표에 둔다")
+
+    def test_the_table_of_marks_has_the_home_tax_marks_and_the_late_version_mark(self):
+        """사용자가 정함 (2026-12-12): 취득세의 표시와 "취득일보다 뒤에 시행된 판으로 확인함"도 그 표에 넣는다."""
+        table = marks_table(self.text)
+        self.assertEqual(table[home.LATE_MARK], late_claims())
+        self.assertEqual(late_claims(), ["C38", "C39"])
+        home_passed = [row["번호"] for row in rows() if row["세금"] == taxes.HOME.name and row["최종 판정"] == verdicts.PASS and "다시 확인할 항목" in row["표시"]]
+        self.assertTrue(home_passed)
+        in_table = {number for numbers in table.values() for number in numbers}
+        for number in home_passed:
+            self.assertIn(number, in_table)
 
     def test_the_table_of_marks_sits_right_below_the_first_screen(self):
         after = self.text[len(self.screen) :].lstrip("\n")
@@ -159,32 +252,45 @@ class WeeklyReportTest(unittest.TestCase):
 
     def test_without_any_mark_there_is_no_item_and_no_table(self):
         plain = [{**row, "표시": "실행 기록: 깨끗함"} for row in rows()]
-        less = report.render(verdict_rows=plain, today=DAY)
+        less = report.render(verdict_rows=plain, today=DAY, home_facts={**report.read_home(), "뒤에 시행된 판": {}})
         self.assertEqual(count_in_first_line(less), count_in_first_line(self.text) - 1)
         self.assertNotIn("[다시 확인]", less)
         self.assertNotIn(report.MARKS_TITLE, less)
 
-    def test_the_things_to_do_match_the_verdict_file_and_the_pending_file_with_nothing_left_out_or_over(self):
-        waiting = [row["번호"] for row in rows() if row["최종 판정"] in (verdicts.WAITING, verdicts.UNKNOWN)]
+    def test_the_things_to_do_match_the_verdict_files_the_rule_documents_and_the_pending_file_with_nothing_left_out_or_over(self):
+        """할 일이 두 세금의 판정 파일, 규칙 문서의 갈래, 대기 항목과 빠짐없이 맞는다. 같은 주장을 두 건으로 세지 않는다."""
+        waiting = waiting_claims()
+        self.assertEqual(waiting, ["C16", "C26", "C43", "C45"])
         still_open = [one for one in pending_items.read() if not one.get("끝난 날")]
         handed = [one for one in still_open if one["대기 항목"].startswith("세무사 확인 필요")]
+        people = list(dict.fromkeys(one["인물"] for one in handed))
         others = [one for one in still_open if not one["대기 항목"].startswith("세무사 확인 필요")]
         lines = numbered(self.text)
         self.assertEqual([re.search(r"주장 (C\d\d)", line).group(1) for line in lines if "[판정 대기]" in line or "[확인 못 함]" in line], waiting)
-        self.assertEqual([line.split("] ")[1].split(" — ")[0] for line in lines if "[세무사 확인]" in line], [one["인물"] for one in handed])
-        for one, line in zip(handed, [line for line in lines if "[세무사 확인]" in line]):
+        self.assertEqual([re.findall(r"C\d\d", line) for line in lines if "[교차 확인]" in line], [cross_checked()])
+        self.assertEqual([line.split("] ")[1].split(" — ")[0] for line in lines if "[세무사 확인]" in line], people)
+        for one in handed:
+            line = next(line for line in lines if "[세무사 확인]" in line and one["인물"] in line)
             self.assertIn(one["대기 항목"].split(": ", 1)[1], line)
-        self.assertEqual(len([line for line in lines if "[근거 확인]" in line]), 1 if tax.read_basis()[tax.FROM_ARTICLE] else 0)
+        left = articles_still_unverified()
+        basis_lines = [line for line in lines if "[근거 확인]" in line]
+        self.assertEqual(len(basis_lines), 1 if left else 0)
+        for name, _ in left:
+            self.assertIn(name, basis_lines[0])
         self.assertEqual(len([line for line in lines if "[다시 확인]" in line]), 1 if wanted_marks(rows()) else 0)
         from_weekly_run = report.weekly_items(report.read_weekly_state())  # 주간 실행이 올린 것 (달라진 조문, 새 영상)
-        self.assertEqual(len(lines), len(waiting) + len(handed) + 2 + len(from_weekly_run))
+        self.assertEqual(len(lines), len(waiting) + 1 + len(people) + len(basis_lines) + 1 + len(from_weekly_run))
         for item in from_weekly_run:
             self.assertEqual(len([line for line in lines if line.endswith(item["한 줄"])]), 1)
+        counted = [number for line in lines if "[다시 확인]" not in line for number in re.findall(r"C\d\d", line)]
+        for number in waiting + cross_checked():
+            self.assertEqual(counted.count(number), 1, f"{number}: 같은 주장을 두 건으로 세지 않는다")
         notes = self.text.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
         for one in others:  # 할 일로 세지 않는 대기 항목도 빠지지 않는다
             with self.subTest(person=one["인물"]):
                 self.assertEqual(notes.count(f"- {one['인물']}: {one['대기 항목']}"), 1)
                 self.assertNotIn(one["인물"], self.screen)
+        self.assertEqual([one["인물"] for one in others], ["강지우", "문가은", "서준호", "권나래"])
 
     def test_an_item_marked_done_leaves_the_things_to_do_and_stays_as_one_line_in_the_notes(self):
         pending = [dict(one) for one in pending_items.read()]
@@ -212,26 +318,40 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertNotIn("총괄이 금액 없이 답한 것", notes)
         self.assertNotIn("[세무사 확인]", less)
 
-    def test_basis_that_skipped_research_and_review_is_one_item(self):
-        lines = [line for line in numbered(self.text) if "연구·검토를 거치지 않은 근거" in line]
+    def test_basis_that_skipped_research_and_review_follows_the_verdicts_of_today(self):
+        """사용자가 정함 (2026-12-12): 낡은 "[근거 확인]"은 지금 판정에 맞춘다. 판정 대기로 센 주장은 "[근거 확인]"에서 뺀다."""
+        lines = [line for line in numbered(self.text) if "[근거 확인]" in line]
+        left = articles_still_unverified()
+        self.assertEqual(left, [("국고금 관리법 제47조 제1항", ["C30"])])
         self.assertEqual(len(lines), 1)
-        self.assertEqual(len(tax.read_basis()[tax.FROM_ARTICLE]), 5)
-        self.assertIn("조문 다섯", lines[0])
-        self.assertNotIn("조문 넷", self.text)
-        details = self.text.split(report.DETAILS_TITLE)[1]
-        for article in tax.read_basis()[tax.FROM_ARTICLE]:
-            with self.subTest(article=article):
-                self.assertIn(article, details)
-        self.assertIn("소득세법 제104조 제1항 제12호 나목", details)
+        self.assertIn("조문 하나", lines[0])
+        self.assertIn("국고금 관리법 제47조 제1항", lines[0])
+        for words in ["조문 다섯", "조문 넷", "국세 20% 조문", "제178조의5"]:
+            self.assertNotIn(words, lines[0])
+        self.assertNotIn("C26", lines[0])
+        details = self.text.split(report.DETAILS_TITLE)[1].split("### ")
+        mine = next(part for part in details if part.startswith(lines[0]))
+        for words in ["C30", "통과", "C26", "판정 대기", "소득세법 시행령 제178조의5 제1항"]:
+            self.assertIn(words, mine)
 
-    def test_notes_say_the_counts_and_the_claims_in_the_rule_document(self):
+    def test_the_basis_item_goes_away_when_every_article_in_use_has_a_claim_counted_as_waiting(self):
+        changed = [{**row, "최종 판정": verdicts.WAITING} if row["번호"] == "C30" else row for row in rows()]
+        more = report.render(verdict_rows=changed, today=DAY)
+        self.assertEqual([line for line in numbered(more) if "[근거 확인]" in line], [])
+        self.assertEqual(len([line for line in numbered(more) if re.search(r"\bC30\b", line)]), 1)
+
+    def test_notes_say_the_counts_and_the_claims_in_the_rule_documents_of_both_taxes(self):
         notes = self.text.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
-        finals = [row["최종 판정"] for row in rows()]
-        for final in (verdicts.PASS, verdicts.FAIL, verdicts.PAST):
-            with self.subTest(final=final):
-                self.assertIn(f"{final} {finals.count(final)}개", notes)
-        for number in tax.read_basis()[tax.FROM_CLAIM]:
-            self.assertIn(number, notes)
+        for one, basis in [(taxes.OVERSEAS, tax.read_basis()), (taxes.HOME, tax.read_basis(home.RULES_FILE))]:
+            finals = [row["최종 판정"] for row in rows() if row["세금"] == one.name]
+            line = next(line for line in notes.splitlines() if line.startswith(f"- {one.name}: 주장 {len(finals)}개의 최종 판정"))
+            for final in (verdicts.PASS, verdicts.FAIL, verdicts.PAST, verdicts.WAITING):
+                with self.subTest(tax=one.key, final=final):
+                    self.assertIn(f"{final} {finals.count(final)}개", line)
+            line = next(line for line in notes.splitlines() if line.startswith(f"- {one.name}: 규칙 문서에 올라간 주장 {len(basis[tax.FROM_CLAIM])}개"))
+            for number in basis[tax.FROM_CLAIM]:
+                self.assertIn(number, line)
+        self.assertIn("저장소 밖 교차 확인", notes)
 
     def test_the_file_in_the_repository_is_what_the_script_writes(self):
         files = sorted(report.REPORTS.glob("*" + report.FILE_END))
@@ -396,7 +516,7 @@ class PendingItemsTest(unittest.TestCase):
         self.assertEqual(len([line for line in lines if "남아 있음" in line]), 2)
 
     def test_everyone_in_the_repository_file_is_a_sample_person(self):
-        people = set(sample_person.read_situation_people().values()) | {trade["person"] for trade in sample_person.read_trades()}
+        people = set(sample_person.read_situation_people().values()) | {trade["person"] for trade in sample_person.read_trades()} | set(sample_person.read_home_people().values())
         kept = pending_items.read()
         self.assertTrue(kept)
         for one in kept:
