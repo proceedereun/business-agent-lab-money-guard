@@ -46,6 +46,8 @@ OVERSEAS_NAME, HOME_NAME = taxes.OVERSEAS.name, taxes.HOME.name
 CROSS, LATE, HOME_BASIS = "교차 확인", "뒤에 시행된 판", "근거"  # read_home() 이 돌려주는 것의 이름
 ANALYSIS = "`wiki/reports/overseas-stock-analysis.md`"
 ITEMS_TITLE = "## 할 일마다의 까닭"
+WAY, WAY_EXTRACT, WAY_SKIP = "정한 것", "주장을 뽑는다", "주장을 뽑지 않는다"  # 새 영상에 표시할 때 남기는 것 (사용자가 정함, 2026-12-12)
+WAY_NOT_WRITTEN = "무엇으로 정했는지 적혀 있지 않다"
 MARKS_TITLE = "## 다시 확인할 표시"
 NOTES_TITLE = "## 알아 둘 것"
 DETAILS_TITLE = "## 자세히"
@@ -136,7 +138,7 @@ def weekly_items(weekly):
         # 영상의 제목은 싣지 않는다. 사고팔라는 말이 섞여 있을 수 있다. 제목은 상태 파일에 있다.
         details = [
             f"주장을 뽑을지 아직 정하지 않은 영상이다 (마지막으로 확인한 날 {weekly['영상'].get('확인한 날', '')}). 제목은 싣지 않았다. 제목은 `wiki/reports/{WEEKLY_STATE_FILE.name}`에 있다.",
-            "정했으면 `scripts/weekly.sh decided all`(모두)이나 `scripts/weekly.sh decided <영상 ID>`로 표시한다. 표시하기 전에는 다음 주에도 할 일에 남는다.",
+            "정했으면 무엇으로 정했는지와 함께 표시한다: `scripts/weekly.sh decided 뽑는다 all`(모두), `scripts/weekly.sh decided 뽑지않는다 <영상 ID>`. 표시하기 전에는 다음 주에도 할 일에 남는다.",
         ]
         details += [f"  - {one['채널']} / 올라온 시각 {one['올라온 시각']} / 처음 본 날 {one.get('처음 본 날', '')} / 영상 ID {one['영상']} / {one['링크']}" for one in new]
         items.append(item("새 영상", f"{len(new)}개", f"{len(new)}개", "주장을 뽑을지 정한다", details))
@@ -167,7 +169,9 @@ def weekly_notes(weekly, to_check=()):
         line += " 첫 실행인 채널은 지금 있는 영상을 이미 본 것으로만 적었다: " + ", ".join(videos["첫 실행인 채널"]) + "."
     lines.append(line)
     if videos.get("정한 영상"):
-        lines.append(f"- 주장을 뽑을지 정했다고 표시한 영상은 {len(videos['정한 영상'])}개다 (할 일로 세지 않았다).")
+        ways = [one.get(WAY, WAY_NOT_WRITTEN) for one in videos["정한 영상"]]
+        counted = ", ".join(f"{way} {ways.count(way)}개" for way in (WAY_EXTRACT, WAY_SKIP, WAY_NOT_WRITTEN) if way in ways)
+        lines.append(f"- 주장을 뽑을지 정했다고 표시한 영상은 {len(ways)}개다: {counted} (할 일로 세지 않았다).")
     if videos.get("확인 못 한 채널"):
         lines.append("- 새 영상 확인을 하지 못했다: " + ", ".join(one["채널"] for one in videos["확인 못 한 채널"]) + ". 다음 실행에서 다시 본다.")
     return lines

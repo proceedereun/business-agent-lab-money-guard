@@ -292,15 +292,21 @@ class RunTest(unittest.TestCase):
         listed = self.decided()
         self.assertIn("fakenew0001", listed)
         self.assertEqual(json.loads(self.state_file.read_text(encoding="utf-8"))["영상"]["정한 영상"], [])  # 보기만 해서는 바뀌지 않는다
-        self.decided("fakenew0001")
+        self.decided("뽑는다", "fakenew0001")
         state = json.loads(self.state_file.read_text(encoding="utf-8"))
         self.assertEqual([one["영상"] for one in state["영상"]["새 영상"]], ["fakenew0002"])
-        self.assertEqual([(one["영상"], one["정한 날"]) for one in state["영상"]["정한 영상"]], [("fakenew0001", "2026-12-18")])
+        self.assertEqual([(one["영상"], one["정한 날"], one["정한 것"]) for one in state["영상"]["정한 영상"]], [("fakenew0001", "2026-12-18", "주장을 뽑는다")])
         text = (self.reports / "2026-12-18-weekly-report.md").read_text(encoding="utf-8")
         self.assertEqual(len([line for line in numbered(text) if "[새 영상] 1개" in line]), 1)
         self.assertEqual((self.reports / "2026-12-17-weekly-report.md").read_text(encoding="utf-8"), before)  # 지난 보고서는 그대로다
-        self.decided("all", "2026-12-19")
+        self.decided("뽑지않는다", "all", "2026-12-19")
+        state = json.loads(self.state_file.read_text(encoding="utf-8"))
+        self.assertEqual([(one["영상"], one["정한 것"]) for one in state["영상"]["정한 영상"]], [("fakenew0001", "주장을 뽑는다"), ("fakenew0002", "주장을 뽑지 않는다")])
         text = (self.reports / "2026-12-19-weekly-report.md").read_text(encoding="utf-8")
+        notes = text.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
+        line = next(line for line in notes.splitlines() if "정했다고 표시한 영상은 2개" in line)
+        self.assertIn("주장을 뽑는다 1개", line)
+        self.assertIn("주장을 뽑지 않는다 1개", line)
         self.assertEqual([line for line in numbered(text) if "[새 영상]" in line], [])
         self.assertEqual(len(numbered(text)), len(numbered(before)) - 1)
         _, later = self.run_week(date(2026, 12, 24), pages(), feeds(FEED_LATER))
@@ -317,13 +323,33 @@ class RunTest(unittest.TestCase):
         self.run_week(FIRST_DAY, pages(), feeds())
         self.run_week(NEXT_DAY, pages(), feeds(FEED_LATER))
         before = self.state_file.read_text(encoding="utf-8")
-        for arguments in (["fakeold0001"], ["fakenew0001", "없는영상"]):
+        for arguments in (["뽑는다", "fakeold0001"], ["뽑는다", "fakenew0001", "없는영상"]):
             with self.subTest(arguments=arguments), self.assertRaises(SystemExit):
                 self.decided(*arguments)
         self.assertEqual(self.state_file.read_text(encoding="utf-8"), before)
-        self.decided("all")
+        self.decided("뽑는다", "all")
         with self.assertRaises(SystemExit):
-            self.decided("all")
+            self.decided("뽑는다", "all")
+
+    def test_marking_needs_to_say_which_way_it_was_decided(self):
+        """사용자가 정함 (2026-12-12): "주장을 뽑는다"와 "뽑지 않는다" 가운데 무엇으로 정했는지도 남긴다."""
+        self.run_week(FIRST_DAY, pages(), feeds())
+        self.run_week(NEXT_DAY, pages(), feeds(FEED_LATER))
+        before = self.state_file.read_text(encoding="utf-8")
+        for arguments in (["all"], ["fakenew0001"], ["뽑는다"], ["뽑지않는다"], ["all", "뽑는다"], ["정했다", "all"]):
+            with self.subTest(arguments=arguments), self.assertRaises(SystemExit) as stopped:
+                self.decided(*arguments)
+            self.assertIn("뽑는다", str(stopped.exception))
+        self.assertEqual(self.state_file.read_text(encoding="utf-8"), before)
+        self.assertEqual(list(self.reports.glob("2026-12-18*")), [])
+        self.decided("뽑지 않는다", "fakenew0002")  # 띄어 쓴 것도 받는다
+        state = json.loads(self.state_file.read_text(encoding="utf-8"))
+        self.assertEqual([(one["영상"], one["정한 것"]) for one in state["영상"]["정한 영상"]], [("fakenew0002", "주장을 뽑지 않는다")])
+
+    def test_a_video_marked_before_the_way_was_kept_is_counted_as_not_written(self):
+        old = {"영상": {"확인한 날": "2026-12-17", "채널": {}, "새 영상": [], "정한 영상": [{"영상": "fakenew0009", "정한 날": "2026-12-12"}], "첫 실행인 채널": [], "확인 못 한 채널": []}}
+        notes = report.render(today=FIRST_DAY, weekly=old).split(report.NOTES_TITLE)[1]
+        self.assertIn("무엇으로 정했는지 적혀 있지 않다 1개", notes)
 
     def test_a_quiet_first_week_adds_nothing_to_do(self):
         said, text = self.run_week(FIRST_DAY, pages(), feeds())

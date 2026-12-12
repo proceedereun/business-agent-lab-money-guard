@@ -15,8 +15,9 @@
 
 쓰는 법: scripts/weekly.sh [YYYY-MM-DD]   (날짜를 적지 않으면 오늘)
          scripts/weekly.sh decided                      (주장을 뽑을지 정하지 않은 새 영상을 본다)
-         scripts/weekly.sh decided all [YYYY-MM-DD]     (남은 새 영상을 모두 "정했다"고 표시한다)
-         scripts/weekly.sh decided <영상 ID> … [YYYY-MM-DD]
+         scripts/weekly.sh decided 뽑는다 all [YYYY-MM-DD]        (남은 새 영상을 모두 "주장을 뽑는다"로 정했다고 표시한다)
+         scripts/weekly.sh decided 뽑지않는다 <영상 ID> … [YYYY-MM-DD]
+         (무엇으로 정했는지를 꼭 적는다: 뽑는다 / 뽑지않는다. 사용자가 정함, 2026-12-12)
          (표시하면 그날 날짜의 주간 보고서를 새로 쓴다. 조문 대조와 새 영상 확인은 다시 하지 않는다)
 """
 
@@ -41,7 +42,8 @@ IN_RULES, CROSS = "검증 통과", weekly_report.CROSS  # 조문 대조가 보�
 NEVER_MATCHED = "연구 인용 확인 못 함"  # 판정 파일의 표시. 이 표시가 있으면 연구가 인용한 문장이 처음부터 그 페이지에서 확인되지 않은 것이다
 NEVER_MATCHED_NOTE = "판정 파일의 기록: 연구가 인용한 문장이 처음부터 그 페이지에서 글자 그대로 확인되지 않았다. 다시 받아 보지 않았다"
 DECIDED, ALL = "decided", "all"
-USAGE = "쓰는 법: scripts/weekly.sh [YYYY-MM-DD] | scripts/weekly.sh decided [all | <영상 ID> …] [YYYY-MM-DD]"
+WAYS = {"뽑는다": weekly_report.WAY_EXTRACT, "뽑지않는다": weekly_report.WAY_SKIP, "뽑지 않는다": weekly_report.WAY_SKIP}  # 명령에 적는 말 → 남기는 글
+USAGE = "쓰는 법: scripts/weekly.sh [YYYY-MM-DD] | scripts/weekly.sh decided | scripts/weekly.sh decided <뽑는다 | 뽑지않는다> <all | 영상 ID …> [YYYY-MM-DD]"
 NOT_RECEIVED = "조문의 본문을 받지 못했다"  # 주간 실행의 대조에서만 쓰는 까닭. 판정에 쓰는 인용 확인의 까닭은 그대로다
 GONE = "인용한 문장이 그 페이지에 없다"  # 인용 확인 스크립트가 문장을 찾지 못했을 때 내는 까닭
 # 채널 ID와 이름 (사용자가 정함, 2026-12-10). 열쇠 없이 받는 RSS이고 최근 15개만 나온다
@@ -174,12 +176,16 @@ def check_videos(state, today, channels=None, fetch=fetch_feed):
     return {"확인한 날": day, "채널": kept, "새 영상": new, "정한 영상": decided, "첫 실행인 채널": first, "확인 못 한 채널": failed}
 
 
-def mark_decided(wanted, today, state_file=None, reports=None):
+def mark_decided(wanted, today, state_file=None, reports=None, way=None):
     """새 영상에 "주장을 뽑을지 정했다"고 표시한다. 표시한 영상은 할 일에서 빠진다. 그날 날짜의 주간 보고서를 새로 쓴다.
 
+    way 는 무엇으로 정했는지다: "주장을 뽑는다"나 "주장을 뽑지 않는다". 둘 가운데 하나가 아니면 아무것도 고치지 않고 ValueError.
+
     wanted 는 영상 ID의 목록이거나 ["all"] 이다. 남아 있는 새 영상이 아닌 ID가 하나라도 있으면 아무것도 고치지 않고 ValueError.
-    무엇으로 정했는지(뽑는다, 뽑지 않는다)는 적지 않는다. 표시한 영상의 목록을 돌려준다.
+    표시한 영상의 목록을 돌려준다.
     """
+    if way not in (weekly_report.WAY_EXTRACT, weekly_report.WAY_SKIP):
+        raise ValueError("무엇으로 정했는지 적어야 한다: 뽑는다 / 뽑지않는다")
     state_file, reports = Path(state_file or STATE_FILE), Path(reports or weekly_report.REPORTS)
     state = read_state(state_file)
     videos = state.get("영상", {})
@@ -190,7 +196,7 @@ def mark_decided(wanted, today, state_file=None, reports=None):
         raise ValueError("남아 있는 새 영상이 아니다: " + ", ".join(unknown) if unknown else "남아 있는 새 영상이 없다")
     done = [one for one in waiting if one["영상"] in ids]
     videos["새 영상"] = [one for one in waiting if one["영상"] not in ids]
-    videos["정한 영상"] = videos.get("정한 영상", []) + [{**one, "정한 날": today.isoformat()} for one in done]
+    videos["정한 영상"] = videos.get("정한 영상", []) + [{**one, "정한 날": today.isoformat(), weekly_report.WAY: way} for one in done]
     state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (reports / (today.isoformat() + weekly_report.FILE_END)).write_text(weekly_report.render(today=today, weekly=state), encoding="utf-8")
     return done
@@ -260,13 +266,16 @@ def main(arguments, today=None, state_file=None, reports=None):
         print(f"주장을 뽑을지 정하지 않은 새 영상 {len(waiting)}개.")
         for one in waiting:
             print(f"  {one['영상']}  {one['채널']} / 올라온 시각 {one['올라온 시각']} / {one['링크']}")
-        print("정했으면: scripts/weekly.sh decided all  또는  scripts/weekly.sh decided <영상 ID> …")
+        print("정했으면: scripts/weekly.sh decided 뽑는다 all  또는  scripts/weekly.sh decided 뽑지않는다 <영상 ID> …")
         return None
+    if rest[0] not in WAYS or not rest[1:]:
+        sys.exit("고치지 않았다. 무엇으로 정했는지와 어느 영상인지 적어야 한다: scripts/weekly.sh decided <뽑는다 | 뽑지않는다> <all | 영상 ID …>")
+    way = WAYS[rest[0]]
     try:
-        done = mark_decided(rest, today, state_file, reports)
+        done = mark_decided(rest[1:], today, state_file, reports, way=way)
     except ValueError as problem:
-        sys.exit(f"고치지 않았다. {problem}")
-    print(f"정했다고 표시했다: {len(done)}개 ({today.isoformat()}). 남은 새 영상은 {len(waiting) - len(done)}개다.")
+        sys.exit(f"고치지 않았다. {problem} (쓰는 법: scripts/weekly.sh decided <뽑는다 | 뽑지않는다> <all | 영상 ID …>)")
+    print(f"\"{way}\"로 정했다고 표시했다: {len(done)}개 ({today.isoformat()}). 남은 새 영상은 {len(waiting) - len(done)}개다.")
     print(f"썼다: {today.isoformat()}{weekly_report.FILE_END}")
     return done
 

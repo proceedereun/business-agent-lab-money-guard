@@ -151,7 +151,7 @@
 ### 13. [새 영상] 4개 — 주장을 뽑을지 정한다
 
 - 주장을 뽑을지 아직 정하지 않은 영상이다 (마지막으로 확인한 날 2026-12-12). 제목은 싣지 않았다. 제목은 `wiki/reports/weekly-run-state.json`에 있다.
-- 정했으면 `scripts/weekly.sh decided all`(모두)이나 `scripts/weekly.sh decided <영상 ID>`로 표시한다. 표시하기 전에는 다음 주에도 할 일에 남는다.
+- 정했으면 무엇으로 정했는지와 함께 표시한다: `scripts/weekly.sh decided 뽑는다 all`(모두), `scripts/weekly.sh decided 뽑지않는다 <영상 ID>`. 표시하기 전에는 다음 주에도 할 일에 남는다.
   - 세금전문회계사 김희연 / 올라온 시각 2026-12-12T03:00:01+00:00 / 처음 본 날 2026-12-12 / 영상 ID _BU9J7LCkIs / https://www.youtube.com/shorts/_BU9J7LCkIs
   - 세금전문회계사 김희연 / 올라온 시각 2026-12-11T09:20:06+00:00 / 처음 본 날 2026-12-12 / 영상 ID skToiheJAXA / https://www.youtube.com/watch?v=skToiheJAXA
   - 세금전문회계사 김희연 / 올라온 시각 2026-12-11T09:00:29+00:00 / 처음 본 날 2026-12-12 / 영상 ID 1j-nb2d3nlM / https://www.youtube.com/shorts/1j-nb2d3nlM
