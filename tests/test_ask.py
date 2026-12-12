@@ -70,10 +70,10 @@ class GuardTest(unittest.TestCase):
     SEEN = json.dumps({"인물": "김하늘", "판단이 필요한 것": [], "세금의 종류": "모름"}, ensure_ascii=False)
     GOOD = "python3 scripts/orchestrator.py '" + SEEN + "'"
 
-    def guard(self, command, tool="Bash", raw=None):
+    def guard(self, command, tool="Bash", raw=None, tool_input=None):
         import subprocess
 
-        sent = json.dumps({"tool_name": tool, "tool_input": {"command": command}}, ensure_ascii=False) if raw is None else raw
+        sent = json.dumps({"tool_name": tool, "tool_input": {"command": command} if tool_input is None else tool_input}, ensure_ascii=False) if raw is None else raw
         return subprocess.run([sys.executable, str(ROOT / "scripts" / "ask_guard.py")], input=sent, capture_output=True, text=True)
 
     def test_the_one_script_with_observations_is_let_through(self):
@@ -120,14 +120,78 @@ class GuardTest(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(self.guard("", raw=raw).returncode, 2)
 
-    def test_tools_that_are_not_the_shell_are_not_its_business(self):
-        self.assertEqual(self.guard("", tool="Read").returncode, 0)
+    def read(self, path, cwd=None):
+        """읽기 도구로 path 를 열려 할 때. cwd 는 Claude Code가 함께 넘기는 "지금 있는 폴더"다."""
+        asked = {"tool_name": "Read", "tool_input": {"file_path": path}}
+        if cwd:
+            asked["cwd"] = cwd
+        return self.guard("", raw=json.dumps(asked, ensure_ascii=False))
 
-    def test_the_command_hands_the_guard_to_claude_code_for_every_shell_command(self):
+    def test_reading_is_let_through_only_in_the_two_folders(self):
+        """사용자가 승인함 (2026-12-12): 읽기 도구로 열 수 있는 자리는 wiki/sample-person/ 과 wiki/rules/ 뿐이다."""
+        for path in [
+            "wiki/sample-person/home-purchase-situations.md",
+            str(ROOT / "wiki" / "sample-person" / "overseas-stock-trades.md"),
+            str(ROOT / "wiki" / "rules" / "overseas-stock-capital-gains.md"),
+            "wiki/rules/../sample-person/exchange-rates.md",
+            "wiki/sample-person/아직-없는-파일.md",
+        ]:
+            with self.subTest(path=path):
+                done = self.read(path)
+                self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.read("home-purchase-situations.md", cwd=str(ROOT / "wiki" / "sample-person")).returncode, 0)
+
+    def test_reading_anywhere_else_is_stopped(self):
+        others = [
+            "tests/expected/wrong-claims.md",
+            str(ROOT / "tests" / "expected" / "overseas-stock-capital-gains.md"),
+            "tests/test_claims.py",
+            "docs/requirements.md",
+            "wiki/claims/overseas-stock-capital-gains.md",
+            "wiki/claims/overseas-stock-verdicts.md",
+            "wiki/reports/overseas-stock-analysis.md",
+            "private/ask-log.jsonl",
+            "scripts/orchestrator.py",
+            ".claude/agents/orchestrator.md",
+            "CLAUDE.md",
+            "STATUS.md",
+            "wiki/sample-person/../claims/overseas-stock-capital-gains.md",
+            "wiki/sample-person/../../tests/expected/wrong-claims.md",
+            "wiki/rules",
+            "wiki/sample-person-other/x.md",
+            "/etc/passwd",
+            "~/.claude/settings.json",
+            "",
+        ]
+        for path in others:
+            with self.subTest(path=path):
+                done = self.read(path)
+                self.assertEqual(done.returncode, 2)
+                self.assertIn("wiki/sample-person/", done.stderr)
+        self.assertEqual(self.read("overseas-stock-capital-gains.md", cwd=str(ROOT / "wiki" / "claims")).returncode, 2)
+        self.assertEqual(self.guard("", tool="Read", tool_input={}).returncode, 2)
+        self.assertEqual(self.guard("", tool="Read", tool_input={"file_path": 3}).returncode, 2)
+
+    def test_a_link_inside_the_folder_that_points_outside_is_stopped(self):
+        folder = ROOT / "wiki" / "sample-person"
+        link = folder / "test-link-made-by-the-test.md"
+        try:
+            link.symlink_to(ROOT / "docs" / "requirements.md")
+        except OSError:
+            self.skipTest("이 컴퓨터에서는 링크를 만들 수 없다")
+        self.addCleanup(link.unlink)
+        self.assertEqual(self.read(str(link)).returncode, 2)
+
+    def test_any_other_tool_is_stopped(self):
+        for tool in ["Grep", "Glob", "Write", "Edit", "WebFetch", "Agent", ""]:
+            with self.subTest(tool=tool):
+                self.assertEqual(self.guard("", tool=tool, tool_input={"pattern": "x", "path": "tests/"}).returncode, 2)
+
+    def test_the_command_hands_the_guard_to_claude_code_for_every_tool(self):
         command = ask.build_command("질문")
         settings = json.loads(command[command.index("--settings") + 1])
         hooks = settings["hooks"]["PreToolUse"]
-        self.assertEqual([one["matcher"] for one in hooks], ["Bash"])
+        self.assertEqual([one["matcher"] for one in hooks], ["*"])
         run = hooks[0]["hooks"][0]
         self.assertEqual(run["type"], "command")
         self.assertIn(str(ROOT / "scripts" / "ask_guard.py"), run["command"])

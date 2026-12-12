@@ -5,7 +5,8 @@
 API 키를 쓰지 않는다. 키가 환경에 있어도 Claude Code에 넘기지 않는다.
 
 - 허락하는 도구는 둘이다: 파일 읽기, 그리고 판단 스크립트 한 명령.
-- 셸 명령은 돌기 전에 문지기(scripts/ask_guard.py)를 거친다. 판단 스크립트에 관찰을 넘기는 명령 말고는 돌지 않는다.
+- 도구는 쓰이기 전에 문지기(scripts/ask_guard.py)를 거친다. 셸 명령은 판단 스크립트에 관찰을 넘기는 명령 말고는 돌지 않는다.
+  파일 읽기는 wiki/sample-person/ 과 wiki/rules/ 의 파일 말고는 열리지 않는다 (사용자가 승인함, 2026-12-12). 그 밖의 도구는 쓰이지 않는다.
   허락 목록만으로는 읽기만 하는 명령(grep 등)이 거절되지 않았다 (2026-12-12의 네 번째 실행). 그래서 기계로 막는다.
 - 이 명령으로 부르면 대기 항목이 저절로 쌓인다. 총괄은 정의 파일의 명령대로 옵션 없이 판단 스크립트를
   돌리고, 판단 스크립트가 이 명령이 넣어 둔 환경 값을 보고 쌓는다. 사람이 관찰을 다시 넘기지 않는다.
@@ -45,9 +46,9 @@ def build_command(question):
 
 
 def guard_settings():
-    """Claude Code에 넘기는 설정: 셸 명령을 돌리기 전마다 문지기를 부른다. 문지기가 막으면 그 명령은 돌지 않는다."""
+    """Claude Code에 넘기는 설정: 도구를 쓰기 전마다 문지기를 부른다. 문지기가 막으면 그 도구는 쓰이지 않는다."""
     guard = {"type": "command", "command": "python3 " + shlex.quote(str(GUARD))}
-    return json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [guard]}]}})
+    return json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [guard]}]}})
 
 
 def build_env(environ=None):
