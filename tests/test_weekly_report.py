@@ -112,7 +112,25 @@ def count_in_first_line(text):
 
 
 def numbered(text):
-    return [line for line in first_screen(text).splitlines() if re.match(r"\d+\. ", line)]
+    """할 일 하나하나: 첫 화면 바로 아래 표(「할 일마다의 까닭」)의 줄을 "번호. 할 일 — 까닭"으로 읽는다."""
+    if report.ITEMS_TITLE not in text:
+        return []
+    found = []
+    for line in text.split(report.ITEMS_TITLE)[1].split("\n## ")[0].splitlines():
+        cells = [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
+        if len(cells) == 3 and cells[0].isdigit():
+            found.append(f"{cells[0]}. {cells[1]}" + (f" — {cells[2]}" if cells[2] else ""))
+    return found
+
+
+def grouped(text):
+    """첫 화면의 줄: [(갈래, 건수, 이름들의 글), …]. 갈래마다 한 줄이다 (사용자가 정함, 2026-12-12)."""
+    found = []
+    for line in first_screen(text).splitlines():
+        match = re.match(r"- (\[[^\]]+\]) (\d+)건 — (.+)$", line)
+        if match:
+            found.append((match.group(1), int(match.group(2)), match.group(3)))
+    return found
 
 
 def extra_row(number, final):
@@ -132,9 +150,44 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertEqual(count_in_first_line(self.text), len(report.to_do()))
         self.assertGreater(count_in_first_line(self.text), 0)
 
+    def test_the_first_screen_has_one_line_for_each_kind_of_thing_to_do(self):
+        """사용자가 정함 (2026-12-12): 첫 화면은 갈래마다 한 줄. 세는 법과 첫 줄의 n은 그대로다."""
+        groups = grouped(self.text)
+        kinds = [kind for kind, _, _ in groups]
+        self.assertEqual(len(kinds), len(set(kinds)), "같은 갈래가 두 줄이다")
+        items = report.to_do()
+        self.assertEqual(kinds, list(dict.fromkeys(item["갈래"] for item in items)))
+        self.assertEqual(sum(count for _, count, _ in groups), count_in_first_line(self.text))
+        for kind, count, names in groups:
+            mine = [item for item in items if item["갈래"] == kind]
+            self.assertEqual(count, len(mine))
+            self.assertEqual(names, ", ".join(item["이름"] for item in mine))
+        by_kind = {kind: names for kind, _, names in groups}
+        self.assertEqual(by_kind["[판정 대기]"], ", ".join(waiting_claims()))
+        self.assertRegex(self.screen, r"\n- \[판정 대기\] 4건 — C16, C26, C43, C45\n")
+        people = list(dict.fromkeys(one["인물"] for one in pending_items.read() if one["대기 항목"].startswith("세무사 확인 필요") and not one.get("끝난 날")))
+        self.assertEqual(by_kind["[세무사 확인]"], ", ".join(people))
+        for number in cross_checked():
+            self.assertIn(number, by_kind["[교차 확인]"])
+
+    def test_the_reason_of_each_thing_to_do_is_in_the_table_right_below_the_first_screen(self):
+        after = self.text[len(self.screen) :].lstrip("\n")
+        self.assertTrue(after.startswith(report.ITEMS_TITLE), after[:80])
+        lines = numbered(self.text)
+        self.assertEqual(len(lines), count_in_first_line(self.text))
+        self.assertEqual([int(line.split(". ")[0]) for line in lines], list(range(1, len(lines) + 1)))
+        self.assertEqual([line.split(". ", 1)[1] for line in lines], [item["한 줄"] for item in report.to_do()])
+        for row in rows():
+            if row["번호"] in waiting_claims():
+                line = next(line for line in lines if re.search(rf"\b{row['번호']}\b", line))
+                for mark in row["표시"].split("; "):
+                    if not mark.startswith("실행 기록"):
+                        self.assertIn(mark, line)
+                        self.assertNotIn(mark, self.screen, "주장마다의 까닭은 첫 화면이 아니라 아래 표에 둔다")
+
     def test_first_screen_holds_only_the_things_to_do(self):
         lines = [line for line in self.screen.splitlines()[1:] if line.strip()]
-        others = [line for line in lines if not re.match(r"\d+\. ", line)]
+        others = [line for line in lines if not re.match(r"- \[", line)]
         self.assertLessEqual(len(others), 2, others)  # 날짜 줄과 가상 인물이라는 줄까지
         self.assertIn(report.NOTES_TITLE, self.text)
         self.assertLess(self.text.index(report.NOTES_TITLE), self.text.index(report.DETAILS_TITLE))
@@ -201,7 +254,9 @@ class WeeklyReportTest(unittest.TestCase):
                 more = report.render(verdict_rows=rows() + [extra_row("C99", final)], today=DAY)
                 self.assertEqual(count_in_first_line(more), count_in_first_line(self.text) + 1)
                 self.assertEqual(count_in_first_line(more), len(numbered(more)))
-                self.assertIn("주장 C99", first_screen(more))
+                self.assertEqual(len([line for line in numbered(more) if "주장 C99" in line]), 1)
+                group = next(names for kind, _, names in grouped(more) if kind == f"[{final}]")
+                self.assertIn("C99", group.split(", "))
 
     def test_one_more_case_handed_off_makes_the_number_one_larger(self):
         pending = pending_items.read() + [{"날짜": "2026-12-10", "인물": "지어낸 사람", "사례": "", "대기 항목": "세무사 확인 필요: 명의", "행동": o.stub.HAND_OFF}]
@@ -233,8 +288,9 @@ class WeeklyReportTest(unittest.TestCase):
             self.assertIn(number, in_table)
 
     def test_the_table_of_marks_sits_right_below_the_first_screen(self):
-        after = self.text[len(self.screen) :].lstrip("\n")
-        self.assertTrue(after.startswith(report.MARKS_TITLE), after[:80])
+        self.assertLess(self.text.index(report.ITEMS_TITLE), self.text.index(report.MARKS_TITLE))
+        between = self.text.split(report.ITEMS_TITLE)[1].split(report.MARKS_TITLE)[0]
+        self.assertNotIn("\n## ", between, "두 표 사이에 다른 것이 없다")
         self.assertLess(self.text.index(report.MARKS_TITLE), self.text.index(report.NOTES_TITLE))
 
     def test_no_mark_and_no_claim_number_is_missing_from_the_table(self):

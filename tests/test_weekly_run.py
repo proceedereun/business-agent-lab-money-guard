@@ -70,7 +70,15 @@ def feeds(text=FEED_FIRST, fail=False):
 
 
 def numbered(text):
-    return [line for line in text.split("\n## ")[0].splitlines() if re.match(r"\d+\. ", line)]
+    """할 일 하나하나: 첫 화면 바로 아래 표(「할 일마다의 까닭」)의 줄을 "번호. 할 일 — 까닭"으로 읽는다."""
+    if report.ITEMS_TITLE not in text:
+        return []
+    found = []
+    for line in text.split(report.ITEMS_TITLE)[1].split("\n## ")[0].splitlines():
+        cells = [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
+        if len(cells) == 3 and cells[0].isdigit():
+            found.append(f"{cells[0]}. {cells[1]}" + (f" — {cells[2]}" if cells[2] else ""))
+    return found
 
 
 class ArticleCheckTest(unittest.TestCase):

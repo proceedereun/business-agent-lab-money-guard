@@ -45,6 +45,7 @@ TAX = "세금"  # 판정 파일의 줄에 이 코드가 붙이는 칸: 어느 �
 OVERSEAS_NAME, HOME_NAME = taxes.OVERSEAS.name, taxes.HOME.name
 CROSS, LATE, HOME_BASIS = "교차 확인", "뒤에 시행된 판", "근거"  # read_home() 이 돌려주는 것의 이름
 ANALYSIS = "`wiki/reports/overseas-stock-analysis.md`"
+ITEMS_TITLE = "## 할 일마다의 까닭"
 MARKS_TITLE = "## 다시 확인할 표시"
 NOTES_TITLE = "## 알아 둘 것"
 DETAILS_TITLE = "## 자세히"
@@ -108,6 +109,11 @@ def claims_to_check(basis, home_facts):
     return [*basis[tax.FROM_CLAIM], *home_facts[HOME_BASIS][tax.FROM_CLAIM], *home_facts[CROSS]]
 
 
+def item(kind, what, name, reason, details):
+    """할 일 하나. "갈래"와 "이름"은 첫 화면의 묶은 줄에, "한 줄"(갈래, 무엇, 까닭)은 그 아래 표와 「자세히」에 쓰인다."""
+    return {"갈래": f"[{kind}]", "무엇": what, "이름": name, "까닭": reason, "한 줄": f"[{kind}] {what}" + (f" — {reason}" if reason else ""), "자세히": details}
+
+
 def weekly_items(weekly):
     """주간 실행의 결과에서 나오는 할 일: 달라진 조문, 확인 못 한 조문, 새 영상."""
     items = []
@@ -118,7 +124,8 @@ def weekly_items(weekly):
         if found:
             details = [f"조문 대조를 한 날: {checked.get('확인한 날', '')}. 규칙 문서와 판정은 고치지 않았다. 다시 검증할지는 사용자가 정한다."]
             details += [f"  - 주장 {one['번호']}: {one['까닭']} {one['원문 주소']}".rstrip() for one in found]
-            items.append({"한 줄": f"[{kind}] 주장 " + ", ".join(one["번호"] for one in found) + f" — {said[kind]}", "자세히": details})
+            numbers = ", ".join(one["번호"] for one in found)
+            items.append(item(kind, f"주장 {numbers}", numbers, said[kind], details))
     new = weekly.get("영상", {}).get("새 영상", [])
     if new:
         # 영상의 제목은 싣지 않는다. 사고팔라는 말이 섞여 있을 수 있다. 제목은 상태 파일에 있다.
@@ -127,7 +134,7 @@ def weekly_items(weekly):
             "정했으면 `scripts/weekly.sh decided all`(모두)이나 `scripts/weekly.sh decided <영상 ID>`로 표시한다. 표시하기 전에는 다음 주에도 할 일에 남는다.",
         ]
         details += [f"  - {one['채널']} / 올라온 시각 {one['올라온 시각']} / 처음 본 날 {one.get('처음 본 날', '')} / 영상 ID {one['영상']} / {one['링크']}" for one in new]
-        items.append({"한 줄": f"[새 영상] {len(new)}개 — 주장을 뽑을지 정한다", "자세히": details})
+        items.append(item("새 영상", f"{len(new)}개", f"{len(new)}개", "주장을 뽑을지 정한다", details))
     return items
 
 
@@ -232,12 +239,8 @@ def to_do(verdict_rows=None, basis=None, pending=None, weekly=None, home_facts=N
     waiting = waiting_rows(verdict_rows, crossed)
     for row in waiting:
         marks = "; ".join(mark for mark in row["표시"].split("; ") if not mark.startswith("실행 기록")) or "표시 없음"
-        items.append(
-            {
-                "한 줄": f"[{row['최종 판정']}] 주장 {row['번호']} — 어떻게 할지 정한다 ({marks})",
-                "자세히": [f"세금: {tax_of(row)}", f"연구 판정: {row['연구 판정']} / 검토 판정: {row['검토 판정']} / 최종 판정: {row['최종 판정']}", f"표시: {row['표시']}", f"판정 파일: `wiki/claims/{verdict_file_of(row)}`"],
-            }
-        )
+        details = [f"세금: {tax_of(row)}", f"연구 판정: {row['연구 판정']} / 검토 판정: {row['검토 판정']} / 최종 판정: {row['최종 판정']}", f"표시: {row['표시']}", f"판정 파일: `wiki/claims/{verdict_file_of(row)}`"]
+        items.append(item(row["최종 판정"], f"주장 {row['번호']}", row["번호"], f"어떻게 할지 정한다 ({marks})", details))
     if crossed:
         results = {one["번호"]: one for one in weekly.get("조문 대조", {}).get("결과", [])}
         details = [
@@ -250,7 +253,8 @@ def to_do(verdict_rows=None, basis=None, pending=None, weekly=None, home_facts=N
                 details.append(f"  - 주장 {number}: 사례 {', '.join(home_facts[LATE][number])}의 금액에 \"{home.LATE_MARK}\" 표시가 붙는다 (견줄 시행일 {row['견줄 시행일']}). 그 앞 판은 확인하지 않았다.")
             if number in results:
                 details.append(f"  - 주장 {number}: 주간 실행의 조문 대조 결과는 '{results[number]['결과']}'이다.")
-        items.append({"한 줄": f"[교차 확인] 주장 {', '.join(crossed)} — 원문을 직접 본다 (저장소 밖 교차 확인에 기댄 주장 {count_word(len(crossed))}. 한 건으로 묶음)", "자세히": details})
+        bound = f"{count_word(len(crossed))}을 한 건으로 묶음" if len(crossed) > 1 else "한 건"
+        items.append(item("교차 확인", f"주장 {', '.join(crossed)}", f"{', '.join(crossed)} ({bound})", f"원문을 직접 본다 (저장소 밖 교차 확인에 기댄 주장 {count_word(len(crossed))}. 한 건으로 묶음)", details))
     handed = {}
     for one in pending:
         if one[pending_items.ITEM].startswith(HAND_OFF_START) and not pending_items.is_done(one):
@@ -258,7 +262,7 @@ def to_do(verdict_rows=None, basis=None, pending=None, weekly=None, home_facts=N
     for person, found in handed.items():  # 인물 하나가 한 건이다. 넘기는 까닭이 여럿이면 한 줄에 나란히 적는다
         reasons = ", ".join(one[pending_items.ITEM].split(":", 1)[-1].strip() for one in found)
         details = [f"대기 항목: {one[pending_items.ITEM]} (처음 적힌 날 {one[pending_items.DAY]})" for one in found]
-        items.append({"한 줄": f"[세무사 확인] {person} — 세무사에게 맡긴다 (넘기는 까닭: {reasons})", "자세히": details + [f"넘기는 까닭과 가져갈 것은 분석 자료의 뒷부분에 있다: {ANALYSIS}"]})
+        items.append(item("세무사 확인", person, person, f"세무사에게 맡긴다 (넘기는 까닭: {reasons})", details + [f"넘기는 까닭과 가져갈 것은 분석 자료의 뒷부분에 있다: {ANALYSIS}"]))
     left, dropped = articles_in_use(basis, verdict_rows, {row["번호"] for row in waiting})
     if left:
         in_rules = basis[tax.FROM_CLAIM]
@@ -278,7 +282,7 @@ def to_do(verdict_rows=None, basis=None, pending=None, weekly=None, home_facts=N
         if unchecked:
             details.append("함께 알아 둘 것: 사용자가 정한 방식 가운데 법으로 확인하지 않은 것은 방식 " + ", ".join(str(number) for number in unchecked) + "이다.")
         names = ", ".join(one["조문"] for one in left)
-        items.append({"한 줄": f"[근거 확인] {BASIS_TITLE} — 어떻게 할지 정한다 (조문 {count_word(len(left))}: {names}. 한 건으로 묶음)", "자세히": details})
+        items.append(item("근거 확인", BASIS_TITLE, names, f"어떻게 할지 정한다 (조문 {count_word(len(left))}: {names}. 한 건으로 묶음)", details))
     marks = marks_by_kind(verdict_rows, home_facts[LATE])
     if marks:
         # 표시 뒤에 붙은 풀이는 싣지 않는다. 영상의 말(언제 팔아야 한다 등)이 섞여 있어 권하는 글로 읽힐 수 있다.
@@ -290,7 +294,8 @@ def to_do(verdict_rows=None, basis=None, pending=None, weekly=None, home_facts=N
         if home_facts[LATE]:
             details.append(f"\"{home.LATE_MARK}\"은 판정 파일의 표시가 아니다. {HOME_NAME} 계산 스크립트가 금액에 붙인 표시이고, 붙은 주장은 통과한 주장이 아니라 교차 확인한 주장이다: " + ", ".join(f"{number} (사례 {', '.join(cases)})" for number, cases in home_facts[LATE].items()))
         details.append("주장마다의 표시 글 전체는 판정 파일의 표시 칸에 있다: " + ", ".join(f"`wiki/claims/{one.verdict_file.name}`" for one in taxes.TAXES))
-        items.append({"한 줄": f"[다시 확인] 주장에 붙은 표시 {len(marks)}가지 (아래 표)", "자세히": details})
+        what = f"주장에 붙은 표시 {len(marks)}가지 (아래 표)"
+        items.append(item("다시 확인", what, what, "", details))
     return items + weekly_items(weekly)
 
 
@@ -321,6 +326,11 @@ def notes(verdict_rows, basis, pending, weekly, home_facts):
     return lines
 
 
+def cell(text):
+    """표의 한 칸에 넣을 글. 세로줄은 칸을 가르지 않게 적는다."""
+    return text.replace("|", "\\|")
+
+
 def render(verdict_rows=None, basis=None, pending=None, today=None, weekly=None, home_facts=None):
     verdict_rows = read_verdicts() if verdict_rows is None else verdict_rows
     basis = tax.read_basis() if basis is None else basis
@@ -330,14 +340,19 @@ def render(verdict_rows=None, basis=None, pending=None, today=None, weekly=None,
     today = today or date.today()
     items = to_do(verdict_rows, basis, pending, weekly, home_facts)
     lines = [f"# 이번 주 내가 할 일 {len(items)}건", "", f"{today.isoformat()} 주간 보고서 ({OVERSEAS_NAME}와 {HOME_NAME}, 가상 인물)", ""]
-    lines += [f"{number}. {item['한 줄']}" for number, item in enumerate(items, start=1)]
+    for kind in dict.fromkeys(one["갈래"] for one in items):  # 첫 화면: 갈래마다 한 줄. 건수는 그 갈래의 할 일 수다
+        mine = [one for one in items if one["갈래"] == kind]
+        lines.append(f"- {kind} {len(mine)}건 — " + ", ".join(one["이름"] for one in mine))
+    if items:
+        lines += ["", ITEMS_TITLE, "", "| # | 할 일 | 까닭 |", "| --- | --- | --- |"]
+        lines += [f"| {number} | {cell(one['갈래'] + ' ' + one['무엇'])} | {cell(one['까닭'])} |" for number, one in enumerate(items, start=1)]
     marks = marks_by_kind(verdict_rows, home_facts[LATE])
     if marks:
         lines += ["", MARKS_TITLE, "", "| 표시 | 주장 |", "| --- | --- |"]
         lines += [f"| {kind} | {', '.join(numbers)} |" for kind, numbers in marks.items()]
-    lines += ["", NOTES_TITLE, "", *notes(verdict_rows, basis, pending, weekly, home_facts), "", DETAILS_TITLE, "", "이 파일은 `scripts/weekly_report.py`가 쓴다. 손으로 고치지 않는다. 번호는 위의 할 일 번호와 같다.", ""]
-    for number, item in enumerate(items, start=1):
-        lines += [f"### {number}. {item['한 줄']}", "", *[line if line.startswith("  - ") else f"- {line}" for line in item["자세히"]], ""]
+    lines += ["", NOTES_TITLE, "", *notes(verdict_rows, basis, pending, weekly, home_facts), "", DETAILS_TITLE, "", f"이 파일은 `scripts/weekly_report.py`가 쓴다. 손으로 고치지 않는다. 번호는 위의 표(「{ITEMS_TITLE.lstrip('# ')}」)의 번호와 같다.", ""]
+    for number, one in enumerate(items, start=1):
+        lines += [f"### {number}. {one['한 줄']}", "", *[line if line.startswith("  - ") else f"- {line}" for line in one["자세히"]], ""]
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
