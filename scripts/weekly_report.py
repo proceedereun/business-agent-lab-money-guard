@@ -114,13 +114,18 @@ def item(kind, what, name, reason, details):
     return {"갈래": f"[{kind}]", "무엇": what, "이름": name, "까닭": reason, "한 줄": f"[{kind}] {what}" + (f" — {reason}" if reason else ""), "자세히": details}
 
 
+def in_cross_item(one):
+    """조문 대조의 결과 가운데 따로 올리지 않고 "[교차 확인]"의 한 건 안에 적는 것: 교차 확인의 주장의 문장이 달라진 것 (사용자가 정함, 2026-12-12)."""
+    return one.get("갈래") == CROSS and one["결과"] == ARTICLE_CHANGED
+
+
 def weekly_items(weekly):
     """주간 실행의 결과에서 나오는 할 일: 달라진 조문, 확인 못 한 조문, 새 영상."""
     items = []
     checked = weekly.get("조문 대조", {})
     said = {ARTICLE_CHANGED: "다시 검증할지 정한다 (인용한 문장이 법제처 페이지에 없다)", ARTICLE_NOT_CHECKED: "다음 실행을 기다릴지 직접 볼지 정한다 (페이지를 받지 못했다)"}
     for kind in (ARTICLE_CHANGED, ARTICLE_NOT_CHECKED):
-        found = [one for one in checked.get("결과", []) if one["결과"] == kind]
+        found = [one for one in checked.get("결과", []) if one["결과"] == kind and not in_cross_item(one)]
         if found:
             details = [f"조문 대조를 한 날: {checked.get('확인한 날', '')}. 규칙 문서와 판정은 고치지 않았다. 다시 검증할지는 사용자가 정한다."]
             details += [f"  - 주장 {one['번호']}: {one['까닭']} {one['원문 주소']}".rstrip() for one in found]
@@ -254,7 +259,11 @@ def to_do(verdict_rows=None, basis=None, pending=None, weekly=None, home_facts=N
             if number in results:
                 details.append(f"  - 주장 {number}: 주간 실행의 조문 대조 결과는 '{results[number]['결과']}'이다.")
         bound = f"{count_word(len(crossed))}을 한 건으로 묶음" if len(crossed) > 1 else "한 건"
-        items.append(item("교차 확인", f"주장 {', '.join(crossed)}", f"{', '.join(crossed)} ({bound})", f"원문을 직접 본다 (저장소 밖 교차 확인에 기댄 주장 {count_word(len(crossed))}. 한 건으로 묶음)", details))
+        changed = [number for number in crossed if number in results and in_cross_item(results[number])]
+        said = f". {ARTICLE_CHANGED}: {', '.join(changed)}" if changed else ""
+        if changed:
+            details.append(f"{ARTICLE_CHANGED}: 주장 {', '.join(changed)}의 인용한 문장이 법제처 페이지에 없다. 이 한 건에 들어 있어 따로 올리지 않았다.")
+        items.append(item("교차 확인", f"주장 {', '.join(crossed)}", f"{', '.join(crossed)} ({bound}{said})", f"원문을 직접 본다 (저장소 밖 교차 확인에 기댄 주장 {count_word(len(crossed))}. 한 건으로 묶음{said})", details))
     handed = {}
     for one in pending:
         if one[pending_items.ITEM].startswith(HAND_OFF_START) and not pending_items.is_done(one):

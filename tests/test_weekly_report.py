@@ -221,6 +221,31 @@ class WeeklyReportTest(unittest.TestCase):
         for number, row in home.read_outside().items():
             self.assertIn(row["확인한 조문과 판"], details)
 
+    def test_a_changed_sentence_of_a_cross_checked_claim_is_written_inside_the_one_item(self):
+        """사용자가 정함 (2026-12-12): 교차 확인의 주장의 문장이 달라지면 따로 한 건으로 올리지 않고 그 한 건 안에 적는다."""
+
+        def state(*numbers):
+            kind = {"C38": report.CROSS, "C34": report.CROSS}
+            return {"조문 대조": {"확인한 날": "2026-12-12", "결과": [{"번호": number, "갈래": kind.get(number, "검증 통과"), "결과": report.ARTICLE_CHANGED, "까닭": "인용한 문장이 그 페이지에 없다", "원문 주소": ""} for number in numbers]}}
+
+        base = report.render(today=DAY, weekly={})
+        only = report.render(today=DAY, weekly=state("C38"))
+        self.assertEqual(count_in_first_line(only), count_in_first_line(base))
+        self.assertEqual([line for line in numbered(only) if "[조문 달라짐]" in line], [])
+        cross = next(line for line in numbered(only) if "[교차 확인]" in line)
+        self.assertIn("조문 달라짐: C38", cross)
+        self.assertIn("조문 달라짐: C38", next(names for kind, _, names in grouped(only) if kind == "[교차 확인]"))
+        self.assertNotIn("조문 달라짐", next(line for line in numbered(base) if "[교차 확인]" in line))
+        both = report.render(today=DAY, weekly=state("C01", "C38", "C34"))
+        self.assertEqual(count_in_first_line(both), count_in_first_line(base) + 1)
+        changed = [line for line in numbered(both) if "[조문 달라짐]" in line]
+        self.assertEqual(len(changed), 1)
+        self.assertIn("C01", changed[0])
+        self.assertNotRegex(changed[0], r"C3[48]")
+        self.assertIn("조문 달라짐: C34, C38", next(line for line in numbered(both) if "[교차 확인]" in line))
+        for number in ("C34", "C38"):
+            self.assertEqual(len([line for line in numbered(both) if "[다시 확인]" not in line and number in line]), 1)
+
     def test_a_cross_checked_claim_that_stops_waiting_is_still_in_the_one_item_only(self):
         changed = [{**row, "최종 판정": verdicts.PASS, "표시": "실행 기록: 깨끗함"} if row["번호"] == "C38" else row for row in rows()]
         more = report.render(verdict_rows=changed, today=DAY)
