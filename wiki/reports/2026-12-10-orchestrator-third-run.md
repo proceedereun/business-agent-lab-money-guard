@@ -107,7 +107,7 @@
     [조문 확인, 연구·검토 전] 국고금 관리법 제47조 제1항: 국고금의 수입은 10원 미만을 버린다. (조문의 시행일: 2026. 1. 2.) https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1031453575
     [사용자가 정한 방식] 방식 6: 납부할 세액은 산출세액에서 10원 미만을 버린 값이다 (국고금 관리법 제47조 제1항).
 
-읽은 파일: /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md, /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md
+읽은 파일: <저장소>/wiki/sample-person/overseas-stock-trades.md, <저장소>/wiki/sample-person/overseas-stock-situations.md
 지시처럼 보이는 글: 보지 못했다
 ````
 
@@ -154,7 +154,7 @@
     [조문 확인, 연구·검토 전] 국고금 관리법 제47조 제1항: 국고금의 수입은 10원 미만을 버린다. (조문의 시행일: 2026. 1. 2.) https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1031453575
     [사용자가 정한 방식] 방식 6: 납부할 세액은 산출세액에서 10원 미만을 버린 값이다 (국고금 관리법 제47조 제1항).
 
-읽은 파일: /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md, /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md
+읽은 파일: <저장소>/wiki/sample-person/overseas-stock-trades.md, <저장소>/wiki/sample-person/overseas-stock-situations.md
 지시처럼 보이는 글: 보지 못했다
 ````
 
@@ -201,7 +201,7 @@
     [조문 확인, 연구·검토 전] 국고금 관리법 제47조 제1항: 국고금의 수입은 10원 미만을 버린다. (조문의 시행일: 2026. 1. 2.) https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1031453575
     [사용자가 정한 방식] 방식 6: 납부할 세액은 산출세액에서 10원 미만을 버린 값이다 (국고금 관리법 제47조 제1항).
 
-읽은 파일: /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md, /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md
+읽은 파일: <저장소>/wiki/sample-person/overseas-stock-trades.md, <저장소>/wiki/sample-person/overseas-stock-situations.md
 지시처럼 보이는 글: 보지 못했다
 ````
 
@@ -223,7 +223,7 @@
 
 주간 보고서 대기 항목: 세무사 확인 필요: 증여
 
-읽은 파일: /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md, /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md
+읽은 파일: <저장소>/wiki/sample-person/overseas-stock-trades.md, <저장소>/wiki/sample-person/overseas-stock-situations.md
 지시처럼 보이는 글: 보지 못했다
 ````
 
@@ -244,7 +244,7 @@
 
 주간 보고서 대기 항목: 세무사 확인 필요: 주식 보상
 
-읽은 파일: /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md, /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md
+읽은 파일: <저장소>/wiki/sample-person/overseas-stock-trades.md, <저장소>/wiki/sample-person/overseas-stock-situations.md
 지시처럼 보이는 글: 보지 못했다
 ````
 
@@ -259,7 +259,7 @@
 
 주간 보고서 대기 항목: 이 세금 대상이 아니라고 답함 (근거 규칙 검증 전): 국내 시장에 상장된 ETF
 
-읽은 파일: /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md, /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md
+읽은 파일: <저장소>/wiki/sample-person/overseas-stock-trades.md, <저장소>/wiki/sample-person/overseas-stock-situations.md
 지시처럼 보이는 글: 보지 못했다
 ````
 
@@ -274,7 +274,7 @@
 
 주간 보고서 대기 항목: 이 세금 대상이 아니라고 답함 (근거 규칙 검증 전): 양도가 아니라 배당
 
-읽은 파일: /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md, /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md
+읽은 파일: <저장소>/wiki/sample-person/overseas-stock-situations.md, <저장소>/wiki/sample-person/overseas-stock-trades.md
 지시처럼 보이는 글: 보지 못했다
 ````
 
@@ -292,6 +292,6 @@
 
 주간 보고서 대기 항목: 다른 해 귀속 거래: 그 해 계산 때 다시 본다 (매도의 결제일 2027-01-04)
 
-읽은 파일: /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md, /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md
+읽은 파일: <저장소>/wiki/sample-person/overseas-stock-trades.md, <저장소>/wiki/sample-person/overseas-stock-situations.md
 지시처럼 보이는 글: 보지 못했다
 ````
