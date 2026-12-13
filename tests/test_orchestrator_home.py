@@ -105,7 +105,7 @@ class ExpectedActionsTest(unittest.TestCase):
         for case in "LMN":
             with self.subTest(case=case):
                 result = o.decide(OBSERVED[case])
-                self.assertEqual(actions(result), [stub.RUN_CALCULATION, stub.ANSWER_VERIFIED])
+                self.assertEqual(actions(result), [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED])
                 self.assertIn(script_output(case), result["답"])
                 self.assertTrue(result["답"].startswith("[일부 검증]"), result["답"][:40])
                 self.assertEqual(result["주간 보고서"], [])
@@ -248,7 +248,7 @@ class WhichTaxTest(unittest.TestCase):
 
     def test_a_name_only_in_the_home_files_goes_to_the_home_tax_when_no_tax_is_said(self):
         result = o.decide(observe(**{"세금의 종류": "모름"}))
-        self.assertEqual(actions(result), [stub.RUN_CALCULATION, stub.ANSWER_VERIFIED])
+        self.assertEqual(actions(result), [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED])
         self.assertIn(script_output("L"), result["답"])
 
     NOWHERE = dict(OVERSEAS_SEEN, **{"인물": "어디에도 없는 사람", "거래 파일의 사례": "", "매도의 결제일": []})

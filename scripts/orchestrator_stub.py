@@ -22,7 +22,9 @@ REQUEST_REVIEW = "검토 에이전트에게 다시 보게 함"
 REQUEST_RECHECK = "낡은 규칙을 다시 검증으로 돌림"
 REPORT_RULE_FAILED = "규칙이 검증에 떨어져 계산하지 않음"
 RUN_CALCULATION = "계산 스크립트 실행"
-ANSWER_VERIFIED = "검증된 규칙으로 계산한 값으로 답함"
+# 이름이 규칙 문서의 검증 상태를 넘겨 말하지 않게 한다 (사용자가 정함. DECISIONS.md 의 12월 13일 줄).
+# 12월 12일까지의 이름은 "검증된 규칙으로 …"였다. 검증 상태가 '일부 검증'이어도 그렇게 나왔다.
+ANSWER_COMPUTED = "계산한 값으로 답함 (검증 상태는 답의 첫 줄에 적음)"
 
 # 이 행동을 하면 이번 질문의 처리가 끝난다
 FINAL_ACTIONS = {
@@ -33,7 +35,7 @@ FINAL_ACTIONS = {
     ASK_USER,
     ANSWER_MARKED,
     REPORT_RULE_FAILED,
-    ANSWER_VERIFIED,
+    ANSWER_COMPUTED,
 }
 
 # 규칙의 검증 상태
@@ -83,7 +85,7 @@ def choose_action(state):
 
     if state["calc_result"] is None:
         return RUN_CALCULATION, "규칙이 검증됐고 정보가 다 있다"
-    return ANSWER_VERIFIED, "스크립트 결과가 있다"
+    return ANSWER_COMPUTED, "스크립트 결과가 있다"
 
 
 # --- 임시 함수들: 실제 연구, 검토, 계산 대신 상태만 바꾼다 ---

@@ -16,12 +16,12 @@ def actions(state):
 
 class ChooseActionTest(unittest.TestCase):
     def test_verified_rule_and_full_info_calculates_then_answers(self):
-        self.assertEqual(actions(o.new_state()), [o.RUN_CALCULATION, o.ANSWER_VERIFIED])
+        self.assertEqual(actions(o.new_state()), [o.RUN_CALCULATION, o.ANSWER_COMPUTED])
 
     def test_missing_rule_goes_through_research_and_review_first(self):
         self.assertEqual(
             actions(o.new_state(rule_status=o.RULE_NONE)),
-            [o.REQUEST_RESEARCH, o.REQUEST_REVIEW, o.RUN_CALCULATION, o.ANSWER_VERIFIED],
+            [o.REQUEST_RESEARCH, o.REQUEST_REVIEW, o.RUN_CALCULATION, o.ANSWER_COMPUTED],
         )
 
     def test_rule_rejected_in_review_is_never_calculated(self):
@@ -44,7 +44,7 @@ class ChooseActionTest(unittest.TestCase):
         state = o.new_state(missing=[{"name": "환율 기준", "default": "규칙 문서에 적힌 기준"}])
         steps, final = o.run(state)
         self.assertEqual(
-            [a for a, _ in steps], [o.APPLY_DEFAULT, o.RUN_CALCULATION, o.ANSWER_VERIFIED]
+            [a for a, _ in steps], [o.APPLY_DEFAULT, o.RUN_CALCULATION, o.ANSWER_COMPUTED]
         )
         self.assertTrue(any("환율 기준" in item for item in final["pending_for_report"]))
 

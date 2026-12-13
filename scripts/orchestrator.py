@@ -451,7 +451,7 @@ ACTIONS = {
 
 def _closing_answer(action, reason, state):
     """끝나는 행동 가운데 위의 넷이 아닌 것의 답."""
-    if action == stub.ANSWER_VERIFIED:
+    if action == stub.ANSWER_COMPUTED:
         return state["calc_result"]
     if action == stub.DECLINE_TRADE_ADVICE:
         return "종목이나 자산을 사고팔지에 대해서는 답하지 않는다. 세금이 어떻게 계산되는지는 물으면 답한다."

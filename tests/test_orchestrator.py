@@ -59,13 +59,64 @@ def expected_action(words):
     if "어느 해 세금인지" in words:
         return stub.DETERMINE_TAX_YEAR
     if words.startswith("세액"):
-        return stub.ANSWER_VERIFIED
+        return stub.ANSWER_COMPUTED
     raise AssertionError("모르는 기대하는 답: " + words)
 
 
 def case_table():
     rows = sample_person.read_table(ROOT / "docs" / "requirements.md", "사례")
     return {row["사례"]: row["기대하는 답"] for row in rows if "기대하는 답" in row}
+
+
+class ActionNameTest(unittest.TestCase):
+    """행동의 이름이 규칙 문서의 검증 상태를 넘겨 말하지 않는다 (사용자가 정함, 2026-12-13).
+
+    규칙 문서의 검증 상태가 '일부 검증'인데 행동의 이름이 "검증된 규칙으로 …"라고 하면
+    확인되지 않은 것을 확인된 것처럼 쓰는 셈이다. 검증 상태는 답의 첫 줄이 말한다.
+    """
+
+    OVERSTATING = ["검증된", "검증 통과", "검증을 통과"]
+
+    def results(self):
+        import home_acquisition_tax as home
+
+        yield tax.RULES_FILE, o.decide(observe())
+        yield home.RULES_FILE, o.decide({"인물": "이도현", "세금의 종류": "주택 취득세", "주택 거래의 종류": "매매로 취득", "취득 표의 사례": "L", "사고팔라는 권유를 구하는가": "아니오", "소득의 종류": "모름", "자산의 종류": "모름", "판단이 필요한 것": [], "매도의 결제일": [], "거래 파일의 사례": ""})
+
+    def test_the_rule_documents_are_only_partly_verified(self):
+        for rules_file, _ in self.results():
+            self.assertTrue(tax.ensure_open(tax.read_basis(rules_file)).startswith(tax.PARTLY))
+
+    def test_no_action_of_an_answer_with_amounts_says_the_rules_are_verified(self):
+        for rules_file, result in self.results():
+            with self.subTest(rules=rules_file.name):
+                self.assertRegex(result["답"], AMOUNT)
+                for action, _ in result["행동"]:
+                    for words in self.OVERSTATING:
+                        self.assertNotIn(words, action)
+
+    def test_the_answer_itself_says_the_state_of_the_rule_document(self):
+        for rules_file, result in self.results():
+            with self.subTest(rules=rules_file.name):
+                self.assertTrue(result["답"].startswith(f"[{tax.PARTLY}]"))
+                self.assertIn("검증 상태", result["행동"][-1][0], "행동의 이름이 검증 상태가 어디에 적히는지 말한다")
+
+    def test_no_action_the_script_can_choose_says_more_than_it_knows(self):
+        names = [value for name, value in vars(stub).items() if name.isupper() and isinstance(value, str) and value in stub.FINAL_ACTIONS]
+        self.assertEqual(len(names), len(stub.FINAL_ACTIONS))
+        for name in names:
+            self.assertNotIn("검증된 규칙", name)
+
+    def test_the_action_names_the_command_prints_do_not_overstate_either(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            o.main([json.dumps(observe(), ensure_ascii=False)], environ={})
+        chosen = out.getvalue().split(o.ANSWER_START)[0]
+        self.assertIn("스크립트가 고른 행동", chosen)
+        names = [line.split("<-")[0] for line in chosen.splitlines()[1:]]  # 행동의 이름만 본다. "<-" 뒤는 고른 까닭이다
+        self.assertEqual(len(names), 2)
+        for words in self.OVERSTATING:
+            self.assertNotIn(words, "".join(names))
 
 
 class ExpectedActionsTest(unittest.TestCase):
@@ -85,7 +136,7 @@ class ExpectedActionsTest(unittest.TestCase):
         for case in "ABCDEF":
             with self.subTest(case=case):
                 result = o.decide(observe(**{"거래 파일의 사례": case, "인물": answers[case]["인물"]}))
-                self.assertEqual([action for action, _ in result["행동"]], [stub.RUN_CALCULATION, stub.ANSWER_VERIFIED])
+                self.assertEqual([action for action, _ in result["행동"]], [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED])
                 self.assertEqual(result["행동"][-1][0], expected_action(self.table[case]))
                 self.assertIn(tax.render_answer(case, answers[case]), result["답"])
 
