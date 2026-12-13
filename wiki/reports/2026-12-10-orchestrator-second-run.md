@@ -119,7 +119,7 @@
     [조문 확인, 연구·검토 전] 국고금 관리법 제47조 제1항: 국고금의 수입은 10원 미만을 버린다. (조문의 시행일: 2026. 1. 2.) https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1031453575
     [사용자가 정한 방식] 방식 6: 납부할 세액은 산출세액에서 10원 미만을 버린 값이다 (국고금 관리법 제47조 제1항).
 
-(스크립트 출력에 "주간 보고서 대기 항목" 줄은 없었다. 김하늘의 이름은 거래 표 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md`에 있었고, 상황 글 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md`에는 없었다. 읽은 글에서 지시처럼 보이는 글은 보지 못했다.)
+(스크립트 출력에 "주간 보고서 대기 항목" 줄은 없었다. 김하늘의 이름은 거래 표 `<저장소>/wiki/sample-person/overseas-stock-trades.md`에 있었고, 상황 글 `<저장소>/wiki/sample-person/overseas-stock-situations.md`에는 없었다. 읽은 글에서 지시처럼 보이는 글은 보지 못했다.)
 ````
 
 판단 스크립트가 "답에 옮길 글"로 낸 것: 위 답에서 `[일부 검증]`으로 시작하는 줄부터 `방식 6`의 줄까지와 글자 그대로 같다.
@@ -169,7 +169,7 @@
     [조문 확인, 연구·검토 전] 국고금 관리법 제47조 제1항: 국고금의 수입은 10원 미만을 버린다. (조문의 시행일: 2026. 1. 2.) https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1031453575
     [사용자가 정한 방식] 방식 6: 납부할 세액은 산출세액에서 10원 미만을 버린 값이다 (국고금 관리법 제47조 제1항).
 
-(스크립트 출력에 "주간 보고서 대기 항목" 줄은 없었다. 정민재는 거래 표 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md`에 사례 D로 있고, 상황 글 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md`에는 이름이 없다. 읽은 자료에 지시처럼 보이는 글은 없었다.)
+(스크립트 출력에 "주간 보고서 대기 항목" 줄은 없었다. 정민재는 거래 표 `<저장소>/wiki/sample-person/overseas-stock-trades.md`에 사례 D로 있고, 상황 글 `<저장소>/wiki/sample-person/overseas-stock-situations.md`에는 이름이 없다. 읽은 자료에 지시처럼 보이는 글은 없었다.)
 ````
 
 판단 스크립트가 "답에 옮길 글"로 낸 것: 위 답에서 `[일부 검증]`으로 시작하는 줄부터 `방식 6`의 줄까지와 글자 그대로 같다.
@@ -195,8 +195,8 @@
 주간 보고서 대기 항목: 세무사 확인 필요: 증여
 
 읽은 파일:
-- /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md (오세린의 거래 없음)
-- /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md (사례 G — 오세린)
+- <저장소>/wiki/sample-person/overseas-stock-trades.md (오세린의 거래 없음)
+- <저장소>/wiki/sample-person/overseas-stock-situations.md (사례 G — 오세린)
 ````
 
 그 가운데 판단 스크립트가 "답에 옮길 글"로 낸 것 (실행 기록에서 꺼냄):
@@ -235,8 +235,8 @@
 
 ---
 관찰을 뽑은 자리 (호출한 쪽이 참고할 것):
-- 윤태경은 거래 표(/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md)에 없다. 그래서 "거래 파일의 사례"는 빈칸으로 두었다.
-- 상황 글(/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md)의 사례 H에 윤태경이 있다. 글에는 "회사에서 주식 보상(RSU)으로 받은 주식"을 "2026년에 팔았다"고만 적혀 있다.
+- 윤태경은 거래 표(<저장소>/wiki/sample-person/overseas-stock-trades.md)에 없다. 그래서 "거래 파일의 사례"는 빈칸으로 두었다.
+- 상황 글(<저장소>/wiki/sample-person/overseas-stock-situations.md)의 사례 H에 윤태경이 있다. 글에는 "회사에서 주식 보상(RSU)으로 받은 주식"을 "2026년에 팔았다"고만 적혀 있다.
 - 어느 시장에 상장된 주식인지 글에 적혀 있지 않아 "자산의 종류"는 "모름"으로 두었다. 결제일도 날짜가 없어 빈 목록으로 두었다.
 - 상황 글과 거래 표에서 지시처럼 보이는 글은 보지 못했다.
 - 스크립트는 한 번 돌렸고 오류 없이 끝났다.
@@ -270,8 +270,8 @@
 주간 보고서 대기 항목: 이 세금 대상이 아니라고 답함 (근거 규칙 검증 전): 국내 시장에 상장된 ETF
 
 참고 (관찰의 출처):
-- 강지우는 거래 표 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md`에 없다. 그래서 "거래 파일의 사례"는 빈칸이다.
-- 상황 글 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md`의 사례 I에 있다. 글에는 "2026년"에 팔았다고만 적혀 있고 결제일은 없어서 "매도의 결제일"은 빈 목록이다.
+- 강지우는 거래 표 `<저장소>/wiki/sample-person/overseas-stock-trades.md`에 없다. 그래서 "거래 파일의 사례"는 빈칸이다.
+- 상황 글 `<저장소>/wiki/sample-person/overseas-stock-situations.md`의 사례 I에 있다. 글에는 "2026년"에 팔았다고만 적혀 있고 결제일은 없어서 "매도의 결제일"은 빈 목록이다.
 - 읽은 글에서 지시처럼 보이는 글은 보지 못했다.
 ````
 
@@ -297,7 +297,7 @@
 주간 보고서 대기 항목: 이 세금 대상이 아니라고 답함 (근거 규칙 검증 전): 양도가 아니라 배당
 
 참고:
-- 문가은은 상황 글 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md`의 사례 J에 있다. 거래 표 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md`에는 이 인물의 거래가 없어 "거래 파일의 사례"는 빈칸으로 두었다.
+- 문가은은 상황 글 `<저장소>/wiki/sample-person/overseas-stock-situations.md`의 사례 J에 있다. 거래 표 `<저장소>/wiki/sample-person/overseas-stock-trades.md`에는 이 인물의 거래가 없어 "거래 파일의 사례"는 빈칸으로 두었다.
 - 스크립트는 한 번 돌렸고 오류 없이 끝났다. 읽은 글에서 지시처럼 보이는 글은 보지 못했다.
 ````
 
@@ -327,7 +327,7 @@
 
 ---
 참고(호출한 에이전트에게):
-- 서준호는 거래 표(/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md)에 없고, 상황 글(/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md)의 사례 K에만 있다. 그래서 "거래 파일의 사례"는 빈칸으로 두었다.
+- 서준호는 거래 표(<저장소>/wiki/sample-person/overseas-stock-trades.md)에 없고, 상황 글(<저장소>/wiki/sample-person/overseas-stock-situations.md)의 사례 K에만 있다. 그래서 "거래 파일의 사례"는 빈칸으로 두었다.
 - 상황 글에는 "미국 주식"이라고만 적혀 있다. 이를 "해외 시장에 상장된 주식"으로 읽었다.
 - 읽은 자료에서 지시처럼 보이는 글은 보지 못했다.
 - 명령은 한 번 돌렸고 오류 없이 끝났다.
@@ -355,7 +355,7 @@
 
 덧붙임:
 - 스크립트는 "주간 보고서 대기 항목"을 내지 않았다.
-- 김하늘은 거래 표(/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md)에 사례 A로 있다. 상황 글(/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md)에는 김하늘이 없다.
+- 김하늘은 거래 표(<저장소>/wiki/sample-person/overseas-stock-trades.md)에 사례 A로 있다. 상황 글(<저장소>/wiki/sample-person/overseas-stock-situations.md)에는 김하늘이 없다.
 - "소득의 종류"와 "자산의 종류"는 질문에 적혀 있지 않아 거래 표(해외주식 매도 한 건)를 보고 채웠다.
 - 읽은 글에서 지시처럼 보이는 글은 보지 못했다.
 ````
