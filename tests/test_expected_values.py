@@ -140,7 +140,7 @@ class HomeAcquisitionExpectedValuesTest(unittest.TestCase):
 
     def test_the_file_says_where_the_values_came_from_and_how_the_rate_of_case_m_was_set(self):
         text = (ev.EXPECTED_DIR / ev.HOME_FILE).read_text(encoding="utf-8")
-        for piece in ["사용자가 2026-12-10에 정한 값", "위택스 계산기로는 아직 확인하지 않았다", "소수점 다섯째 자리를 반올림", "조문은 두 가지로 읽히고", "사용자가 정한 방식"]:
+        for piece in ["사용자가 2026-12-10에 정한 값", "위택스 「지방세 미리계산」", "저장소 밖의 Claude가 2026-12-13에 공식 사이트 화면에서 읽음 (사용자가 전함)", "사람이 직접 확인한 것은 아니다", "소수점 다섯째 자리를 반올림", "조문은 두 가지로 읽히고", "사용자가 정한 방식"]:
             with self.subTest(piece=piece):
                 self.assertIn(piece, text)
 
