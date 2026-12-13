@@ -92,6 +92,56 @@ class MissingRuleTest(Base):
             self.assertTrue(tax.bases_of(column, basis))
 
 
+class MissingLinkTest(Base):
+    """주장과 조문에서 온 근거는 링크가 비어 있으면 금액을 내지 않고 멈춘다 (사용자가 정함, 2026-12-13).
+
+    규칙 문서를 지어낸 자리에 베껴 링크만 지운다. 진짜 규칙 문서는 건드리지 않는다.
+    """
+
+    CLAIM_LINK = "https://law.go.kr/LSW/lsLawLinkInfo.do?lsJoLnkSeq=1000383716&chrClsCd=010202"  # C03 의 줄
+    ARTICLE_LINK = "[조문](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1031453575)"  # 국고금 관리법 제47조 제1항의 줄
+
+    def without_link(self, link, instead="", start="| C03 |"):
+        """start 로 시작하는 한 줄에서만 링크를 지운다."""
+        lines = REAL.split("\n")
+        hits = [index for index, line in enumerate(lines) if line.startswith(start) and link in line]
+        self.assertEqual(len(hits), 1)
+        lines[hits[0]] = lines[hits[0]].replace(link, instead)
+        return self.rules("\n".join(lines))
+
+    def check_stops(self, path, name):
+        with self.assertRaises(tax.MissingRule) as caught:
+            tax.answer_cases(rules_file=path)
+        self.assertIn("링크", str(caught.exception))
+        self.assertIn(name, str(caught.exception))
+        text = self.printed(rules_file=path)
+        self.assertIn("금액을 내지 않는다", text)
+        self.assertIn(name, text)
+        self.assertNotRegex(text, r"\d{4,}|\d,\d{3}|\d원", "금액처럼 생긴 수가 있으면 안 된다")
+
+    def test_a_claim_without_a_link_stops_every_amount(self):
+        self.check_stops(self.without_link(self.CLAIM_LINK), "주장 C03")
+
+    def test_an_article_without_a_link_stops_every_amount(self):
+        self.check_stops(self.without_link(self.ARTICLE_LINK, "조문", start="| 국고금의 수입은"), "국고금 관리법 제47조 제1항")
+
+    def test_words_that_are_not_a_link_do_not_count_as_a_link(self):
+        self.check_stops(self.without_link(self.CLAIM_LINK, "없음"), "주장 C03")
+
+    def test_methods_set_by_the_user_have_no_link_and_still_give_amounts(self):
+        answers = tax.answer_cases()
+        methods = [one for answer in answers.values() for amount in answer["금액"].values() for one in amount["근거"] if one["갈래"] in (tax.USER, tax.UNCHECKED)]
+        self.assertTrue(methods)
+        self.assertTrue(all(one["링크"] == "" for one in methods))
+
+    def test_every_claim_and_article_basis_in_the_real_document_has_a_link(self):
+        for answer in tax.answer_cases().values():
+            for amount in answer["금액"].values():
+                for one in amount["근거"]:
+                    if one["갈래"] in (tax.VERIFIED, tax.ARTICLE):
+                        self.assertRegex(one["링크"], r"^https?://")
+
+
 class PeriodTest(Base):
     def test_no_amounts_for_a_sale_outside_the_period(self):
         _, end = tax.read_period()

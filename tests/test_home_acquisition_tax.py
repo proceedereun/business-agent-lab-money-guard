@@ -26,21 +26,22 @@ ALL_CLAIMS = sorted({key for needs in tax.ALL_NEEDS for where, key in needs if w
 ALL_METHODS = sorted({key for needs in tax.ALL_NEEDS for where, key in needs if where == tax.FROM_METHOD})
 
 
-def rules_text(state="**일부 검증.** 지어낸 글이다.", without=(), period="2026-01-01 ~ 2026-12-31", outside=None):
+def rules_text(state="**일부 검증.** 지어낸 글이다.", without=(), period="2026-01-01 ~ 2026-12-31", outside=None, no_link=()):
     """지어낸 규칙 문서. without 에 적은 주장 번호와 방식 번호는 뺀다.
 
     outside 는 {주장 번호: 견줄 시행일} 이다. 그 주장은 「검증을 통과한 규칙」이 아니라 저장소 밖 교차 확인의 표에 둔다.
+    no_link 에 적은 주장 번호는 줄은 두되 법제처 주소 칸을 비운다.
     """
     outside = outside or {}
     without = tuple(without) + tuple(outside)
     lines = ["| 항목 | 값 |", "| --- | --- |", f"| 검증 상태 | {state} |", f"| 적용 기간 | {period} (잔금을 치른 날 기준) |", ""]
     lines += ["## 검증을 통과한 규칙", "", "| " + " | ".join(rule_document.COLUMNS) + " |", "|" + " --- |" * len(rule_document.COLUMNS)]
-    lines += [f"| {number} | 지어낸 규칙 글이다. | 가상법 제1조 | {URL} | 2026-12-10 | 없음 | 없음 |" for number in ALL_CLAIMS if number not in without]
+    lines += [f"| {number} | 지어낸 규칙 글이다. | 가상법 제1조 | {'' if number in no_link else URL} | 2026-12-10 | 없음 | 없음 |" for number in ALL_CLAIMS if number not in without]
     lines += ["", "## 이 과제의 사례에서 정한 방식 (법이 정한 방식이 아니다)", ""]
     lines += [f"{number}. 지어낸 방식이다." for number in ALL_METHODS if number not in without]
     if outside:
         lines += ["", tax.OUTSIDE_SECTION, "", "| " + " | ".join(tax.OUTSIDE_COLUMNS) + " |", "|" + " --- |" * len(tax.OUTSIDE_COLUMNS)]
-        lines += [f"| {number} | 지어낸 규칙 글이다. | 가상법 제2조 (지어낸 판) | {day} | 통과 | 통과 | 판정 대기 | 지어낸 표시 | {URL} |" for number, day in outside.items()]
+        lines += [f"| {number} | 지어낸 규칙 글이다. | 가상법 제2조 (지어낸 판) | {day} | 통과 | 통과 | 판정 대기 | 지어낸 표시 | {'' if number in no_link else URL} |" for number, day in outside.items()]
     return "\n".join(lines) + "\n"
 
 
@@ -200,6 +201,48 @@ class BasisTest(Base):
             tax.main(purchases=[purchase("500000000", how="증여")], rules_file=self.rules())
         self.assertIn("세무사 확인 필요", out.getvalue())
         self.assertNotIn("5,000,000", out.getvalue())
+
+
+class MissingLinkTest(Base):
+    """주장에서 온 근거는 링크가 비어 있으면 금액을 내지 않고 멈춘다 (사용자가 정함, 2026-12-13)."""
+
+    def check_stops(self, name, **options):
+        path = self.rules(**options)
+        cases = [purchase("700000000", area="120")]
+        with self.assertRaises(tax.MissingRule) as caught:
+            tax.answer_cases(cases, rules_file=path)
+        self.assertIn("링크", str(caught.exception))
+        self.assertIn(name, str(caught.exception))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            tax.main(purchases=cases, rules_file=path)
+        self.assertIn("금액을 내지 않는다", out.getvalue())
+        self.assertIn(name, out.getvalue())
+        self.assertNotIn("원", out.getvalue().replace("원문", ""))
+
+    def test_a_verified_claim_without_a_link_stops_every_amount(self):
+        self.check_stops("주장 C32", no_link=("C32",))
+
+    def test_an_outside_checked_claim_without_a_link_stops_every_amount(self):
+        self.check_stops("주장 C34", outside={"C34": "2026-01-01"}, no_link=("C34",))
+
+    def test_a_claim_the_case_does_not_use_may_lack_a_link(self):
+        """사례가 쓰지 않는 구간의 주장은 지금도 보지 않는다. 링크도 마찬가지다."""
+        answers = tax.answer_cases([purchase("500000000")], rules_file=self.rules(no_link=(tax.RATE_CLAIMS[tax.HIGH],)))
+        self.assertEqual(answers["Z"]["금액"][tax.ACQUISITION]["값"], D("5000000"))
+
+    def test_methods_set_by_the_user_have_no_link_and_still_give_amounts(self):
+        amounts = tax.answer_cases([purchase("700000000", area="120")], rules_file=self.rules())["Z"]["금액"]
+        methods = [found for one in amounts.values() for found in one["근거"] if found["갈래"] == tax.USER]
+        self.assertTrue(methods)
+        self.assertTrue(all(found["링크"] == "" for found in methods))
+
+    def test_every_claim_basis_in_the_real_document_has_a_link(self):
+        for answer in tax.answer_cases().values():
+            for amount in answer["금액"].values():
+                for found in amount["근거"]:
+                    if found["갈래"] != tax.USER:
+                        self.assertRegex(found["링크"], r"^https?://")
 
 
 class OutsideCheckTest(Base):

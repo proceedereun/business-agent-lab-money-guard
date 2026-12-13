@@ -6,6 +6,8 @@
 금액을 내도 되는지는 규칙 문서가 정한다. 이 코드에 상태를 적어 두지 않는다.
 - 규칙 문서 머리 표의 검증 상태가 '일부 검증'이나 '검증 통과'로 시작해야 한다. 아니면 금액을 내지 않는다.
 - 금액마다 필요한 근거(NEEDS)가 규칙 문서에 모두 있어야 한다. 하나라도 없으면 금액을 내지 않는다.
+- 주장과 조문에서 온 근거는 공식 자료의 링크가 있어야 한다. 링크가 비어 있으면 금액을 내지 않는다
+  (사용자가 정함. DECISIONS.md). 사용자가 정한 방식은 원래 링크가 없다.
 - 금액 옆에 근거와 공식 자료의 링크, 근거의 갈래를 붙인다. 갈래는 근거가 규칙 문서의 어느 자리에 있는지로 정한다:
   「검증을 통과한 규칙」의 주장만 '검증 통과'다. 「법이 정한 것」의 조문은 '조문 확인, 연구·검토 전',
   「이 과제의 사례에서 정한 방식」은 '사용자가 정한 방식'이나 '법으로 확인하지 않음'이다.
@@ -84,6 +86,18 @@ class MissingRule(ValueError):
     """금액에 필요한 근거가 규칙 문서에 없다."""
 
 
+class MissingLink(MissingRule):
+    """주장이나 조문에서 온 근거의 링크가 비어 있다. 근거가 없는 것과 같이 다룬다."""
+
+
+def need_link(name, link):
+    """주장과 조문에서 온 근거의 링크. http(s) 주소가 아니면 MissingLink."""
+    link = (link or "").strip()
+    if not re.match(r"https?://\S+$", link):
+        raise MissingLink(f"근거의 링크가 비어 있다: {name}")
+    return link
+
+
 def read_period(rules_file=None):
     """규칙 문서 머리 표의 적용 기간을 (첫날, 끝날) 로 돌려준다. 매도의 결제일 기준이다."""
     path = Path(rules_file or RULES_FILE)
@@ -133,16 +147,18 @@ def read_basis(rules_file=None):
 def find_basis(where, key, basis):
     """근거 하나를 규칙 문서에서 찾아 {갈래, 근거, 설명, 링크}로 돌려준다. 없으면 MissingRule.
 
+    주장과 조문에서 온 근거는 링크가 비어 있으면 MissingLink 다. 정한 방식은 링크가 없다.
+
     갈래는 근거가 있는 자리로 정한다. '검증 통과'는 「검증을 통과한 규칙」에 올라간 주장에만 붙는다.
     """
     found = basis[where].get(key)
     if not found:
         raise MissingRule(f"필요한 근거가 규칙 문서에 없다: {where} {key}")
     if where == FROM_CLAIM:
-        return {"갈래": VERIFIED, "근거": f"주장 {key}", "설명": found["조문"], "링크": found["링크"]}
+        return {"갈래": VERIFIED, "근거": f"주장 {key}", "설명": found["조문"], "링크": need_link(f"주장 {key}", found["링크"])}
     if where == FROM_ARTICLE:
         note = f"{found['내용']} (조문의 시행일: {found['시행일']})"
-        return {"갈래": ARTICLE, "근거": key, "설명": note, "링크": found["링크"]}
+        return {"갈래": ARTICLE, "근거": key, "설명": note, "링크": need_link(f"조문 {key}", found["링크"])}
     kind = UNCHECKED if UNCHECKED_WORDS in found else USER
     return {"갈래": kind, "근거": f"방식 {key}", "설명": found, "링크": ""}
 
