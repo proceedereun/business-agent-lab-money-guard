@@ -268,7 +268,7 @@ def to_do(verdict_rows=None, basis=None, pending=None, weekly=None, home_facts=N
         for number, row in crossed.items():
             details.append(f"  - 주장 {number}: {row['확인한 조문과 판']} / 최종 판정 {row['최종 판정']} / {row['법제처 주소']}")
             if number in home_facts[LATE]:
-                details.append(f"  - 주장 {number}: 사례 {', '.join(home_facts[LATE][number])}의 금액에 \"{home.LATE_MARK}\" 표시가 붙는다 (견줄 시행일 {row['견줄 시행일']}). 그 앞 판은 확인하지 않았다.")
+                details.append(f"  - 주장 {number}: 사례 {', '.join(home_facts[LATE][number])}의 금액에 \"{home.LATE_MARK}\" 표시가 붙는다 (견줄 시행일 {row['견줄 시행일']}). 어느 판을 읽었고 왜 표시가 남았는지는 규칙 문서의 「저장소 밖 교차 확인」에 있다.")
             if number in results:
                 details.append(f"  - 주장 {number}: 주간 실행의 조문 대조 결과는 '{results[number]['결과']}'이다.")
         bound = f"{count_word(len(crossed))}을 한 건으로 묶음" if len(crossed) > 1 else "한 건"
