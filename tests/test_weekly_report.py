@@ -246,6 +246,42 @@ class WeeklyReportTest(unittest.TestCase):
         for number in ("C34", "C38"):
             self.assertEqual(len([line for line in numbered(both) if "[다시 확인]" not in line and number in line]), 1)
 
+    def test_a_cross_checked_claim_whose_page_did_not_come_is_written_inside_the_one_item(self):
+        """사용자가 정함 (2026-12-13): 교차 확인의 주장은 조문 페이지를 받지 못한 경우에도 따로 올리지 않고 그 한 건 안에 적는다."""
+
+        def state(*numbers):
+            kind = {"C38": report.CROSS, "C34": report.CROSS, "C39": report.CROSS}
+            return {"조문 대조": {"확인한 날": "2026-12-13", "결과": [{"번호": number, "갈래": kind.get(number, "검증 통과"), "결과": report.ARTICLE_NOT_CHECKED, "까닭": "페이지를 받지 못했다", "원문 주소": ""} for number in numbers]}}
+
+        base = report.render(today=DAY, weekly={})
+        only = report.render(today=DAY, weekly=state("C38"))
+        self.assertEqual(count_in_first_line(only), count_in_first_line(base), "같은 주장을 두 건으로 세지 않는다")
+        self.assertEqual([line for line in numbered(only) if "[조문 확인 못 함]" in line], [])
+        self.assertIn("조문 확인 못 함: C38", next(line for line in numbered(only) if "[교차 확인]" in line))
+        self.assertIn("조문 확인 못 함: C38", next(names for kind, _, names in grouped(only) if kind == "[교차 확인]"))
+        self.assertIn("받지 못했다", only.split(report.DETAILS_TITLE)[1].split("### ")[[index for index, line in enumerate(numbered(only), start=1) if "[교차 확인]" in line][0]])
+        self.assertEqual(len([line for line in numbered(only) if "[다시 확인]" not in line and "C38" in line]), 1)
+        # 인터넷이 끊긴 날: 올라간 주장은 "[조문 확인 못 함]" 한 건, 교차 확인의 셋은 그 한 건 안에
+        everything = report.render(today=DAY, weekly=state("C01", "C33", "C34", "C38", "C39"))
+        self.assertEqual(count_in_first_line(everything), count_in_first_line(base) + 1)
+        not_checked = [line for line in numbered(everything) if "[조문 확인 못 함]" in line]
+        self.assertEqual(len(not_checked), 1)
+        self.assertEqual(re.findall(r"C\d\d", not_checked[0]), ["C01", "C33"])
+        self.assertIn("조문 확인 못 함: C34, C38, C39", next(line for line in numbered(everything) if "[교차 확인]" in line))
+        for number in ("C34", "C38", "C39"):
+            self.assertEqual(len([line for line in numbered(everything) if "[다시 확인]" not in line and number in line]), 1)
+
+    def test_changed_and_not_checked_cross_claims_are_both_written_inside_the_one_item(self):
+        weekly = {"조문 대조": {"확인한 날": "2026-12-13", "결과": [
+            {"번호": "C34", "갈래": report.CROSS, "결과": report.ARTICLE_CHANGED, "까닭": "인용한 문장이 그 페이지에 없다", "원문 주소": ""},
+            {"번호": "C38", "갈래": report.CROSS, "결과": report.ARTICLE_NOT_CHECKED, "까닭": "페이지를 받지 못했다", "원문 주소": ""},
+        ]}}  # fmt: skip
+        text = report.render(today=DAY, weekly=weekly)
+        self.assertEqual(count_in_first_line(text), count_in_first_line(report.render(today=DAY, weekly={})))
+        cross = next(line for line in numbered(text) if "[교차 확인]" in line)
+        self.assertIn("조문 달라짐: C34", cross)
+        self.assertIn("조문 확인 못 함: C38", cross)
+
     def test_a_cross_checked_claim_that_stops_waiting_is_still_in_the_one_item_only(self):
         changed = [{**row, "최종 판정": verdicts.PASS, "표시": "실행 기록: 깨끗함"} if row["번호"] == "C38" else row for row in rows()]
         more = report.render(verdict_rows=changed, today=DAY)

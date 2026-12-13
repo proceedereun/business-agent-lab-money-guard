@@ -15,6 +15,7 @@
      첫 화면에는 한 줄만 두고, 표시별 주장 번호는 첫 화면 바로 아래의 표에 둔다.
   6. 주간 실행의 조문 대조에서 인용한 문장이 없어진 주장("조문 달라짐")과 페이지를 못 받은 주장("조문 확인 못 함").
      갈래마다 한 건으로 묶고 주장 번호를 나란히 적는다. 처음부터 글자 대조가 되지 않던 교차 확인의 주장은 올리지 않는다.
+     교차 확인의 주장은 달라졌든 받지 못했든 여기에 따로 올리지 않고 2의 한 건 안에 적는다 (사용자가 정함, 2026-12-12와 2026-12-13).
   7. 주간 실행이 찾은 새 영상. 몇 개든 한 건이다. 주장을 뽑을지 정했다고 표시할 때까지 남는다.
      영상의 제목은 싣지 않고 링크와 올라온 시각만 싣는다.
 같은 주장을 두 건으로 세지 않는다. 그 밖의 것은 "알아 둘 것"에 둔다.
@@ -116,9 +117,17 @@ def item(kind, what, name, reason, details):
     return {"갈래": f"[{kind}]", "무엇": what, "이름": name, "까닭": reason, "한 줄": f"[{kind}] {what}" + (f" — {reason}" if reason else ""), "자세히": details}
 
 
+IN_CROSS_ITEM = (ARTICLE_CHANGED, ARTICLE_NOT_CHECKED)
+IN_CROSS_SAID = {ARTICLE_CHANGED: "인용한 문장이 법제처 페이지에 없다", ARTICLE_NOT_CHECKED: "조문 페이지를 받지 못했다"}
+
+
 def in_cross_item(one):
-    """조문 대조의 결과 가운데 따로 올리지 않고 "[교차 확인]"의 한 건 안에 적는 것: 교차 확인의 주장의 문장이 달라진 것 (사용자가 정함, 2026-12-12)."""
-    return one.get("갈래") == CROSS and one["결과"] == ARTICLE_CHANGED
+    """조문 대조의 결과 가운데 따로 올리지 않고 "[교차 확인]"의 한 건 안에 적는 것.
+
+    교차 확인의 주장의 문장이 달라진 것 (사용자가 정함, 2026-12-12)과 조문 페이지를 받지 못한 것 (사용자가 정함, 2026-12-13).
+    같은 주장을 두 건으로 세지 않는다.
+    """
+    return one.get("갈래") == CROSS and one["결과"] in IN_CROSS_ITEM
 
 
 def weekly_items(weekly):
@@ -263,10 +272,12 @@ def to_do(verdict_rows=None, basis=None, pending=None, weekly=None, home_facts=N
             if number in results:
                 details.append(f"  - 주장 {number}: 주간 실행의 조문 대조 결과는 '{results[number]['결과']}'이다.")
         bound = f"{count_word(len(crossed))}을 한 건으로 묶음" if len(crossed) > 1 else "한 건"
-        changed = [number for number in crossed if number in results and in_cross_item(results[number])]
-        said = f". {ARTICLE_CHANGED}: {', '.join(changed)}" if changed else ""
-        if changed:
-            details.append(f"{ARTICLE_CHANGED}: 주장 {', '.join(changed)}의 인용한 문장이 법제처 페이지에 없다. 이 한 건에 들어 있어 따로 올리지 않았다.")
+        said = ""
+        for kind in IN_CROSS_ITEM:  # 달라진 것과 받지 못한 것을 따로 올리지 않고 이 한 건 안에 적는다
+            found = [number for number in crossed if number in results and in_cross_item(results[number]) and results[number]["결과"] == kind]
+            if found:
+                said += f". {kind}: {', '.join(found)}"
+                details.append(f"{kind}: 주장 {', '.join(found)} — {IN_CROSS_SAID[kind]}. 이 한 건에 들어 있어 따로 올리지 않았다.")
         items.append(item("교차 확인", f"주장 {', '.join(crossed)}", f"{', '.join(crossed)} ({bound}{said})", f"원문을 직접 본다 (저장소 밖 교차 확인에 기댄 주장 {count_word(len(crossed))}. 한 건으로 묶음{said})", details))
     handed = {}
     for one in pending:
