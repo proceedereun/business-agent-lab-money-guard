@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -149,7 +150,10 @@ class ShellCommandsSayWhatIsMissingTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.bin = Path(folder.name)
-        os.symlink(shutil.which("dirname"), self.bin / "dirname")
+        try:
+            os.symlink(shutil.which("dirname"), self.bin / "dirname")
+        except OSError:
+            self.skipTest("이 컴퓨터에서는 링크를 만들 수 없다")
 
     def run_command(self, name):
         env = {"PATH": str(self.bin), "HOME": str(self.bin)}
@@ -175,6 +179,27 @@ class ShellCommandsSayWhatIsMissingTest(unittest.TestCase):
         for name in self.COMMANDS:
             with self.subTest(command=name):
                 self.check_says_python3_is_missing(self.run_command(name))
+
+
+class WhereALinkCannotBeMadeTest(unittest.TestCase):
+    """링크를 만들 수 없는 곳(Windows에서 권한이 없을 때의 WinError 1314)에서는 위의 테스트가 오류로 떨어지지 않고 건너뛴다.
+
+    Windows를 돌린 것이 아니다. 링크를 만드는 함수가 OSError 를 내게 바꿔서 흉내 낸다.
+    """
+
+    def test_the_shell_command_tests_are_skipped_not_broken(self):
+        refused = OSError(22, "A required privilege is not held by the client")
+        refused.winerror = 1314
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(ShellCommandsSayWhatIsMissingTest)
+        if not shutil.which("bash") or not shutil.which("dirname"):
+            self.skipTest("bash 나 dirname 이 없는 컴퓨터다")
+        result = unittest.TestResult()
+        with mock.patch("os.symlink", side_effect=refused):
+            suite.run(result)
+        self.assertEqual(result.errors, [])
+        self.assertEqual(result.failures, [])
+        self.assertEqual(len(result.skipped), result.testsRun)
+        self.assertGreaterEqual(result.testsRun, 2)
 
 
 if __name__ == "__main__":
