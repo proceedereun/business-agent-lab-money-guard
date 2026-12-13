@@ -27,6 +27,7 @@ import verdicts  # noqa: E402
 import weekly_report as report  # noqa: E402
 
 DAY = date(2026, 12, 10)
+REAL_STATE_FILE = report.WEEKLY_STATE_FILE  # 주간 실행이 쓰는 진짜 상태 파일. 저장소의 보고서와 견주는 테스트 하나만 읽는다
 FIRST_LINE = r"^# 이번 주 내가 할 일 (\d+)건$"
 
 
@@ -133,12 +134,37 @@ def grouped(text):
     return found
 
 
+def a_week():
+    """테스트가 지어낸 주간 실행의 상태: 조문은 모두 그대로이고, 지어낸 채널에 새 영상이 하나 있다.
+
+    보고서의 테스트는 진짜 상태 파일이 아니라 이것을 읽는다. 그날의 주간 실행이 무엇을 적었든
+    (인터넷이 안 돼 "조문 확인 못 함"이 가득 적혔든) 테스트의 결과가 달라지지 않게 한다 (2026-12-13).
+    """
+    in_rules = [*tax.read_basis()[tax.FROM_CLAIM], *tax.read_basis(home.RULES_FILE)[tax.FROM_CLAIM]]
+    results = [{"번호": number, "갈래": "검증 통과", "결과": report.ARTICLE_SAME, "까닭": "", "원문 주소": ""} for number in in_rules]
+    results += [{"번호": number, "갈래": report.CROSS, "결과": report.ARTICLE_SAME, "까닭": "", "원문 주소": ""} for number in cross_checked()]
+    video = {"채널": "지어낸 채널", "영상": "fake0000001", "제목": "지어낸 제목", "링크": "https://www.youtube.com/watch?v=fake0000001", "올라온 시각": "2026-12-09T00:00:00+00:00", "처음 본 날": "2026-12-10"}
+    channel = {"이름": "지어낸 채널", "첫 실행한 날": "2026-12-03", "본 영상": {video["영상"]: {key: video[key] for key in ("제목", "링크", "올라온 시각", "처음 본 날")}}}
+    videos = {"확인한 날": DAY.isoformat(), "채널": {"UCfake000000000000000000": channel}, "새 영상": [video], "정한 영상": [], "첫 실행인 채널": [], "확인 못 한 채널": []}
+    return {"설명": "테스트가 지어낸 상태", "실행한 날": DAY.isoformat(), "조문 대조": {"확인한 날": DAY.isoformat(), "결과": results}, "영상": videos}
+
+
 def extra_row(number, final):
     return {**rows()[0], "번호": number, "최종 판정": final, "표시": "실행 기록: 깨끗함"}
 
 
 class WeeklyReportTest(unittest.TestCase):
     def setUp(self):
+        """보고서가 읽는 주간 실행의 상태를 지어낸 것(a_week)으로 바꿔 둔다. 진짜 상태 파일은 그날의 실행에 따라 달라진다."""
+        from unittest import mock
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        state_file = Path(folder.name) / "weekly-run-state.json"
+        state_file.write_text(json.dumps(a_week(), ensure_ascii=False), encoding="utf-8")
+        patch = mock.patch.object(report, "WEEKLY_STATE_FILE", state_file)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.text = report.render(today=DAY)
         self.screen = first_screen(self.text)
 
@@ -474,7 +500,7 @@ class WeeklyReportTest(unittest.TestCase):
         files = sorted(report.REPORTS.glob("*" + report.FILE_END))
         self.assertTrue(files)
         day = date.fromisoformat(files[-1].name[:10])
-        self.assertEqual(files[-1].read_text(encoding="utf-8"), report.render(today=day))
+        self.assertEqual(files[-1].read_text(encoding="utf-8"), report.render(today=day, weekly=report.read_weekly_state(REAL_STATE_FILE)))
 
     def test_never_tells_anyone_to_buy_or_sell_and_has_no_amount(self):
         for words in ["매수하", "매도하세요", "사세요", "파세요", "사는 것이 좋", "파는 것이 좋", "팔면", "팔아야", "사야", "추천"]:
@@ -487,6 +513,46 @@ class WeeklyReportTest(unittest.TestCase):
             source = Path(module.__file__).read_text(encoding="utf-8")
             for word in ["expected", "requirements", "tests/"]:
                 self.assertNotIn(word, source)
+
+
+class DoesNotLeanOnTheRunOfTheDayTest(unittest.TestCase):
+    """주간 실행이 그날 상태 파일에 무엇을 적었든 주간 보고서의 테스트가 통과해야 한다 (사용자가 정함, 2026-12-13).
+
+    인터넷이 안 되는 날에 주간 실행을 돌리면 상태 파일에 "조문 확인 못 함"이 가득 적힌다.
+    그런 상태 파일을 지어낸 자리에 만들어 놓고 위의 테스트를 그대로 다시 돌려 본다. 진짜 상태 파일은 쓰지 않는다.
+    """
+
+    def run_the_tests_with(self, state_file):
+        from unittest import mock
+
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(WeeklyReportTest)
+        result = unittest.TestResult()
+        with mock.patch.object(report, "WEEKLY_STATE_FILE", state_file):
+            suite.run(result)
+        return [str(test).split(" ")[0] for test, _ in result.failures + result.errors]
+
+    def offline_state(self, folder):
+        """인터넷이 안 되는 날의 주간 실행이 쓰는 상태 파일. 진짜 실행과 같은 코드로 지어낸 자리에 쓴다."""
+        import weekly
+
+        def no_internet(_):
+            raise OSError("인터넷이 안 된다 (테스트가 지어낸 오류)")
+
+        state_file = Path(folder) / "weekly-run-state.json"
+        with redirect_stdout(io.StringIO()):
+            weekly.run(date(2026, 12, 13), page_fetch=no_internet, feed_fetch=no_internet, state_file=state_file, reports=folder)
+        return state_file
+
+    def test_the_tests_pass_after_a_weekly_run_without_internet(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state_file = self.offline_state(folder)
+            results = json.loads(state_file.read_text(encoding="utf-8"))["조문 대조"]["결과"]
+            self.assertTrue(any(one["결과"] == report.ARTICLE_NOT_CHECKED and one["갈래"] == report.CROSS for one in results))
+            self.assertEqual(self.run_the_tests_with(state_file), [])
+
+    def test_the_tests_pass_when_the_weekly_run_has_never_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(self.run_the_tests_with(Path(folder) / "no-such-file.json"), [])
 
 
 class PendingItemsTest(unittest.TestCase):
