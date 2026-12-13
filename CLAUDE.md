@@ -52,7 +52,7 @@
 | 자리 | 담는 것 |
 | --- | --- |
 | `docs/requirements.md` | 요구사항 원문 사본 |
-| `.claude/agents/` | 서브에이전트 (총괄, 연구, 검토, 관리) |
+| `.claude/agents/` | 서브에이전트의 정의 파일 둘: 총괄(`orchestrator.md`), 연구(`researcher.md`). 검토는 서브에이전트 파일이 아니라 Codex CLI를 부르는 스크립트(`scripts/codex_review.py`)다. 관리 에이전트는 만들지 않았다 (사용자가 정함, 2026-12-10) |
 | `wiki/claims/` | 영상과 글에서 모은 주장 (검증 전) |
 | `wiki/rules/` | 규칙 문서. 검증 상태가 적혀 있다 |
 | `wiki/sample-person/` | 가상 인물의 상황 파일 |
