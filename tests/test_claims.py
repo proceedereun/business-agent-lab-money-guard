@@ -82,14 +82,14 @@ class ClaimTextsForAgentsTest(unittest.TestCase):
         import subprocess
 
         script = str(ROOT / "scripts" / "claims.py")
-        printed = subprocess.run([sys.executable, script], capture_output=True, text=True, check=True).stdout
+        printed = subprocess.run([sys.executable, script], capture_output=True, text=True, encoding="utf-8", check=True).stdout
         lines = [line for line in printed.splitlines() if line]
         every = sum(len(claims.claim_texts(tax.claims_file.name)) for tax in taxes.TAXES if tax.claims_file.exists())
         self.assertEqual(len(lines), 5 * every)
         for line in lines:
             self.assertRegex(line, r"^(번호: C\d+|주장: .+|전제: .+|예외의 예: .+|전제 밖의 예: .+)$")
         self.assertNotIn("youtube", printed)
-        one = subprocess.run([sys.executable, script, "C03"], capture_output=True, text=True, check=True).stdout
+        one = subprocess.run([sys.executable, script, "C03"], capture_output=True, text=True, encoding="utf-8", check=True).stdout
         self.assertEqual(one.strip(), claims.request_text(self.texts[2]))
 
 

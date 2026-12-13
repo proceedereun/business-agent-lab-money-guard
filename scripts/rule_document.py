@@ -101,6 +101,9 @@ def rewrite(tax=taxes.OVERSEAS, only_select=False):
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     only = sys.argv[1:] == ["고르기"]
     for one_tax in taxes.TAXES:
         if not (one_tax.claims_file.exists() and one_tax.verdict_file.exists() and one_tax.rules_file.exists()):

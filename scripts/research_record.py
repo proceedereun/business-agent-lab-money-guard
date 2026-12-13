@@ -73,6 +73,9 @@ def record_research(number, answer, today, stamp=None, fetch=citations.fetch,
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     if len(sys.argv) != 3:
         sys.exit(USAGE)
     wanted, source = sys.argv[1], sys.argv[2]

@@ -381,6 +381,9 @@ def render(verdict_rows=None, basis=None, pending=None, today=None, weekly=None,
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     day = date.fromisoformat(sys.argv[1]) if sys.argv[1:] else date.today()
     path = REPORTS / (day.isoformat() + FILE_END)
     path.write_text(render(today=day), encoding="utf-8")

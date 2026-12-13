@@ -50,6 +50,9 @@ def request_text(claim, tax=taxes.OVERSEAS):
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     import sys
 
     wanted = sys.argv[1:]

@@ -140,6 +140,9 @@ def check_report(report, today, fetch=fetch):
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     if len(sys.argv) != 3:
         sys.exit('쓰는 법: python3 scripts/citations.py <주소> "<인용한 문장>"')
     outcome = check(sys.argv[1], sys.argv[2], date.today().isoformat())

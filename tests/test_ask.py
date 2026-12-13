@@ -74,7 +74,7 @@ class GuardTest(unittest.TestCase):
         import subprocess
 
         sent = json.dumps({"tool_name": tool, "tool_input": {"command": command} if tool_input is None else tool_input}, ensure_ascii=False) if raw is None else raw
-        return subprocess.run([sys.executable, str(ROOT / "scripts" / "ask_guard.py")], input=sent, capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(ROOT / "scripts" / "ask_guard.py")], input=sent, capture_output=True, text=True, encoding="utf-8")
 
     def test_the_one_script_with_observations_is_let_through(self):
         done = self.guard(self.GOOD)

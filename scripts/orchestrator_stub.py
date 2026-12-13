@@ -214,4 +214,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     main()

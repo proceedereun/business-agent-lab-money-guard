@@ -27,6 +27,7 @@ from datetime import date
 from pathlib import Path
 
 import orchestrator
+import utf8
 
 ROOT = Path(__file__).resolve().parent.parent
 AGENT = "orchestrator"
@@ -55,7 +56,7 @@ def build_env(environ=None):
     environ = os.environ if environ is None else environ
     made = {name: value for name, value in environ.items() if not name.startswith(DROPPED)}
     made[orchestrator.KEEP_ENV] = "1"
-    return made
+    return utf8.child_env(made)  # 문지기와 판단 스크립트(하위 실행의 파이썬)도 UTF-8로 읽고 쓴다
 
 
 def keep_log(question, actions_file, answered, today=None):
@@ -79,7 +80,7 @@ def ask(question, runner=subprocess.run, environ=None, today=None):
         answered = False
         try:
             try:
-                done = runner(build_command(question), cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
+                done = runner(build_command(question), cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
             except FileNotFoundError:
                 sys.exit("claude 명령을 찾지 못했다. Claude Code가 깔려 있고 로그인되어 있어야 한다. 답을 만들지 않았다.")
             except subprocess.TimeoutExpired:
@@ -93,6 +94,9 @@ def ask(question, runner=subprocess.run, environ=None, today=None):
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     if len(sys.argv) != 2:
         sys.exit(USAGE)
     print(ask(sys.argv[1]), end="")

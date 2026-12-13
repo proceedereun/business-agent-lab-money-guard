@@ -80,6 +80,9 @@ def main(text):
 
 if __name__ == "__main__":
     try:
+        import utf8
+
+        utf8.use_utf8()  # Claude Code가 주는 글은 UTF-8이다. 맞추지 못해도 아래에서 막는다
         code = main(sys.stdin.read())
     except BaseException:
         print(SAID_OTHER, file=sys.stderr)

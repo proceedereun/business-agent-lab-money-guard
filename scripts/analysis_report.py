@@ -124,5 +124,8 @@ def _decided(seen, home_rules_file=None):
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     ANALYSIS_FILE.write_text(render(), encoding="utf-8")
     print(f"다시 썼다: {ANALYSIS_FILE.name}")

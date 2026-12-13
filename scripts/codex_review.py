@@ -223,6 +223,8 @@ def run_codex(prompt, runner=subprocess.run):
                 input=prompt,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",  # Codex는 UTF-8로 적는다. 그 컴퓨터의 기본 인코딩으로 읽지 않는다
+                errors="replace",
                 cwd=str(work_dir),
                 env=env,
                 timeout=TIMEOUT_SECONDS,
@@ -280,6 +282,9 @@ def review(claim, today, stamp=None, runner=subprocess.run, fetch=citations.fetc
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     wanted = sys.argv[1:]
     if not wanted:
         sys.exit("쓰는 법: python3 scripts/codex_review.py C01 [C02 …]")

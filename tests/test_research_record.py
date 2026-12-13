@@ -136,7 +136,7 @@ class KeepOutOfTheRepositoryTest(unittest.TestCase):
 class CommandLineTest(unittest.TestCase):
     def run_script(self, *args, text=""):
         return subprocess.run([sys.executable, str(ROOT / "scripts" / "research_record.py"), *args],
-                              input=text, capture_output=True, text=True)  # fmt: skip
+                              input=text, capture_output=True, text=True, encoding="utf-8")  # fmt: skip
 
     def test_says_how_to_use_it(self):
         for args in [[], ["C99"], ["C99", "a", "b"]]:

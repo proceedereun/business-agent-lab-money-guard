@@ -245,6 +245,9 @@ def main(wanted=None, rules_file=None, purchases=None):
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     import sys
 
     main(sys.argv[1:])

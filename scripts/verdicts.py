@@ -505,6 +505,9 @@ def write_verdict_file(inputs_path=None, verdict_path=None, numbers=None, tax=ta
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     import sys
 
     for one_tax in taxes.TAXES:

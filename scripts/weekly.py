@@ -281,4 +281,7 @@ def main(arguments, today=None, state_file=None, reports=None):
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     main(sys.argv[1:])

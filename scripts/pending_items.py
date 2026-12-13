@@ -100,4 +100,7 @@ def main(arguments, path=None, today=None):
 
 
 if __name__ == "__main__":
+    import utf8
+
+    utf8.use_utf8()
     main(sys.argv[1:])
