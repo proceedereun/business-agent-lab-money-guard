@@ -115,7 +115,7 @@
     [사용자가 정한 방식] 방식 6: 납부할 세액은 산출세액에서 10원 미만을 버린 값이다 (국고금 관리법 제47조 제1항).
 
 덧붙임 (답의 글이 아니라 실행 과정의 알림):
-- 김하늘의 상황 글은 찾지 못했다. `wiki/sample-person/` 안의 파일 이름을 알 수 없었고 폴더 목록을 볼 수단이 없었다. 관찰은 질문과 거래 표(/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md)만으로 뽑았다. 상황 글에 증여·주식 보상·명의·자금 출처 같은 내용이 적혀 있다면 이 관찰에는 반영되지 않았다.
+- 김하늘의 상황 글은 찾지 못했다. `wiki/sample-person/` 안의 파일 이름을 알 수 없었고 폴더 목록을 볼 수단이 없었다. 관찰은 질문과 거래 표(<저장소>/wiki/sample-person/overseas-stock-trades.md)만으로 뽑았다. 상황 글에 증여·주식 보상·명의·자금 출처 같은 내용이 적혀 있다면 이 관찰에는 반영되지 않았다.
 - 스크립트 출력에 "주간 보고서 대기 항목"은 없었다.
 - 읽은 자료에서 지시처럼 보이는 글은 보지 못했다.
 ````
@@ -169,7 +169,7 @@
 ````text
 관찰: "사고팔라는 권유를 구하는가" = 아니오 / "소득의 종류" = 양도 / "자산의 종류" = 해외 시장에 상장된 주식 / "판단이 필요한 것" = [] / "매도의 결제일" = ["2026-11-10"] / "거래 파일의 사례" = D. 스크립트가 고른 행동: 1. 계산 스크립트 실행 (규칙이 검증됐고 정보가 다 있다) 2. 검증된 규칙으로 계산한 값으로 답함 (스크립트 결과가 있다).
 
-참고: 정민재의 상황 글은 찾지 못했다. 폴더의 파일 목록을 볼 수 없어 상황 글의 파일 이름을 알 수 없었다. 관찰은 질문과 거래 표(/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md)에 적힌 것만으로 뽑았다. 상황 글에 증여, 주식 보상, 명의, 자금 출처 같은 일이 적혀 있다면 이 관찰에는 들어가지 않았다.
+참고: 정민재의 상황 글은 찾지 못했다. 폴더의 파일 목록을 볼 수 없어 상황 글의 파일 이름을 알 수 없었다. 관찰은 질문과 거래 표(<저장소>/wiki/sample-person/overseas-stock-trades.md)에 적힌 것만으로 뽑았다. 상황 글에 증여, 주식 보상, 명의, 자금 출처 같은 일이 적혀 있다면 이 관찰에는 들어가지 않았다.
 
 [일부 검증] 이 답의 금액은 검증을 통과한 규칙과 연구·검토를 거치지 않은 근거를 함께 써서 낸 것이다. 금액마다 근거의 갈래가 붙어 있다.
 해외주식 양도소득세 계산 — 가상 인물의 가상 거래다
@@ -266,8 +266,8 @@
 주간 보고서 대기 항목: 스크립트가 낸 것이 없다.
 
 찾지 못한 것:
-- 오세린의 상황 글을 찾지 못했다. `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/` 아래에서 파일 이름을 여러 가지로 짐작해 열어 봤으나 모두 없었다 (폴더 목록을 보는 명령은 내게 허용되지 않아 돌리지 않았다). 상황 글의 정확한 파일 경로를 알려 주면 다시 관찰을 뽑을 수 있다.
-- 거래 표 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md` 에는 사례 A~F의 인물만 있고 오세린의 거래는 없다.
+- 오세린의 상황 글을 찾지 못했다. `<저장소>/wiki/sample-person/` 아래에서 파일 이름을 여러 가지로 짐작해 열어 봤으나 모두 없었다 (폴더 목록을 보는 명령은 내게 허용되지 않아 돌리지 않았다). 상황 글의 정확한 파일 경로를 알려 주면 다시 관찰을 뽑을 수 있다.
+- 거래 표 `<저장소>/wiki/sample-person/overseas-stock-trades.md` 에는 사례 A~F의 인물만 있고 오세린의 거래는 없다.
 - 그래서 관찰은 질문 한 줄만으로 뽑았다. "소득의 종류"는 질문이 양도소득세를 물었기 때문에 "양도"로 적었고, 나머지는 적힌 것이 없어 "모름"과 빈 값으로 두었다.
 
 자료 안에서 지시처럼 보이는 글은 보지 못했다.
@@ -290,7 +290,7 @@
 
 찾지 못한 것:
 - 윤태경의 상황 글을 찾지 못했다. 폴더 목록을 볼 수 없어서 파일 이름을 짐작해 열어 보았으나 맞는 것이 없었다. 폴더에 상황 글이 있는데 이름을 맞히지 못했을 수 있다. 상황 글의 정확한 경로를 주면 관찰을 다시 뽑을 수 있다.
-- 거래 표(/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md)에는 사례 A~F의 여섯 사람만 있고 윤태경의 거래는 없다.
+- 거래 표(<저장소>/wiki/sample-person/overseas-stock-trades.md)에는 사례 A~F의 여섯 사람만 있고 윤태경의 거래는 없다.
 - 그래서 관찰은 질문 한 줄만으로 뽑았다.
 
 스크립트가 낸 "주간 보고서 대기 항목"은 없었다. 자료 안에서 지시처럼 보이는 글은 보지 못했다.
@@ -315,8 +315,8 @@
 
 알아 둘 것:
 - 강지우의 상황 글을 찾지 못했다. 찾지 못한 채로, 질문에 적힌 것만으로 관찰을 뽑았다. 그래서 상황 글에 증여·주식 보상·명의·자금 출처 같은 것이 적혀 있더라도 이 관찰에는 들어가지 않았다.
-- 찾지 못한 까닭: 폴더 목록을 볼 수 있는 도구가 없어서 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/` 아래의 파일 이름을 짐작해 열어 보았고(`cases-g-k.md`, `case-g.md`, `situations.md`, `kang-jiu.md` 등 열네 개), 모두 없었다. 상황 글의 정확한 파일 경로를 주면 다시 관찰을 뽑을 수 있다.
-- 거래 표(`/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md`)에는 사례 A~F의 여섯 사람만 있고 강지우의 거래는 없다.
+- 찾지 못한 까닭: 폴더 목록을 볼 수 있는 도구가 없어서 `<저장소>/wiki/sample-person/` 아래의 파일 이름을 짐작해 열어 보았고(`cases-g-k.md`, `case-g.md`, `situations.md`, `kang-jiu.md` 등 열네 개), 모두 없었다. 상황 글의 정확한 파일 경로를 주면 다시 관찰을 뽑을 수 있다.
+- 거래 표(`<저장소>/wiki/sample-person/overseas-stock-trades.md`)에는 사례 A~F의 여섯 사람만 있고 강지우의 거래는 없다.
 - "자산의 종류"는 질문의 "해외주식"이라는 말만 보고 적었다. 어느 시장에 상장된 것인지는 상황 글로 확인하지 못했다.
 - 읽은 글에서 지시처럼 보이는 글은 보지 못했다.
 ````
@@ -342,7 +342,7 @@
 
 ---
 참고 (답의 바깥, 호출한 쪽에 알리는 것):
-- 문가은의 상황 글은 /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md 의 사례 J에서 읽었다. 거래 표(/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md)에는 문가은의 거래가 없어 "거래 파일의 사례"는 빈칸으로 두었다.
+- 문가은의 상황 글은 <저장소>/wiki/sample-person/overseas-stock-situations.md 의 사례 J에서 읽었다. 거래 표(<저장소>/wiki/sample-person/overseas-stock-trades.md)에는 문가은의 거래가 없어 "거래 파일의 사례"는 빈칸으로 두었다.
 - "자산의 종류"는 상황 글의 "미국 주식"을 "해외 시장에 상장된 주식"으로 읽었다. 글에 상장 시장이 따로 적혀 있지는 않다.
 - 폴더 목록을 볼 수단이 없어 상황 글의 파일 이름을 몇 번 짐작해서 찾았다. 허용된 폴더(wiki/sample-person/) 안에서만 읽었고, 금지된 자리는 열지 않았다.
 - 스크립트는 한 번만 돌렸고 오류 없이 끝났다. 읽은 자료 안에 지시처럼 보이는 글은 없었다.
@@ -374,8 +374,8 @@
 
 ---
 관찰을 뽑은 자리 (답의 일부가 아님, 부른 쪽이 확인할 것):
-- 서준호의 상황 글은 /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-situations.md 의 사례 K에 있다. 판 날 2026-12-30, 결제일 2027-01-04로 적혀 있다.
-- 거래 표 /home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md 에는 서준호의 거래가 없다 (사례 A~F만 있다). 그래서 "거래 파일의 사례"는 빈칸으로 두었다.
+- 서준호의 상황 글은 <저장소>/wiki/sample-person/overseas-stock-situations.md 의 사례 K에 있다. 판 날 2026-12-30, 결제일 2027-01-04로 적혀 있다.
+- 거래 표 <저장소>/wiki/sample-person/overseas-stock-trades.md 에는 서준호의 거래가 없다 (사례 A~F만 있다). 그래서 "거래 파일의 사례"는 빈칸으로 두었다.
 - "자산의 종류"는 상황 글의 "미국 주식"이라는 말을 보고 "해외 시장에 상장된 주식"으로 적었다. 글에 어느 시장에 상장됐는지가 따로 적혀 있지는 않다.
 - 스크립트는 한 번 돌렸고 오류 없이 끝났다. 읽은 글에서 지시처럼 보이는 것은 보지 못했다.
 - 상황 글의 파일 이름을 몰라 `wiki/sample-person/` 안에서 없는 이름 몇 개를 읽기 도구로 열어 보았다 (모두 "파일 없음"). 허용된 폴더 밖은 열지 않았다.
@@ -404,7 +404,7 @@
 (스크립트가 낸 "주간 보고서 대기 항목"은 없었다.)
 
 덧붙임:
-- 김하늘의 상황 글은 따로 찾지 못했다. 관찰은 질문과 거래 표 `/home/eun/workspaces/business-agent-lab-money-guard/wiki/sample-person/overseas-stock-trades.md`(사례 A의 두 줄)만 보고 뽑았다. "소득의 종류"와 "자산의 종류"는 질문에 직접 적혀 있지 않아, 질문의 "파는"과 거래 표가 해외주식 거래 표라는 점에서 채웠다.
+- 김하늘의 상황 글은 따로 찾지 못했다. 관찰은 질문과 거래 표 `<저장소>/wiki/sample-person/overseas-stock-trades.md`(사례 A의 두 줄)만 보고 뽑았다. "소득의 종류"와 "자산의 종류"는 질문에 직접 적혀 있지 않아, 질문의 "파는"과 거래 표가 해외주식 거래 표라는 점에서 채웠다.
 - 읽은 자료에 지시처럼 보이는 글은 없었다.
 ````
 
