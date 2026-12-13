@@ -17,7 +17,7 @@
 | 9 | 다섯 기준 다시 확인, 영상과 README | 재료 둘을 만들었다 (`docs/readme-material.md`, `docs/video-material.md`). 바깥 검토에서 드러난 결함 일곱을 고쳤다 (12월 13일, 아래 「12월 13일」). `README.md`와 영상은 사용자가 만든다. 에이전트는 `README.md`를 만들지 않았다 |
 | 10 | | 시작 전 |
 
-Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트북에서 한다. 아직 하지 않았다.
+Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 한다. 아직 하지 않았다.
 
 ## 12월 10일 (11): 세금마다 전제를 따로 둠 (다시 시작한 뒤 「12월 10일 (12)」로 이어짐)
 
@@ -307,7 +307,7 @@ Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트�
 
 **5번(Windows)에서 한 것과 보지 못한 것**
 
-- **Windows에서는 돌려 보지 않았다. Windows에서 된다고 적지 않는다.** 이 컴퓨터에서 쓴 것은 WSL(Ubuntu)의 파이썬 3.14 하나다.
+- **Windows에서는 돌려 보지 않았다. Windows에서 된다고 적지 않는다.** 작업 환경에서 쓴 것은 WSL(Ubuntu)의 파이썬 3.14 하나다.
 - 흉내 낸 방법 둘: (가) 로캘을 C로 두고 파이썬의 UTF-8 모드를 끈 환경 (한글을 하나도 못 적는다). (나) 한국어 EUC-KR 로캘을 저장소 밖에 만들어 쓴 환경 (한국어 Windows의 cp949에 가깝다: 화면 밖의 출력, 파일의 기본 인코딩, 하위 실행의 글이 모두 EUC-KR이 된다). 테스트 안에서는 (가)와 `PYTHONIOENCODING=cp949`를 쓴다.
 - 흉내에서 본 것: 고치기 전에는 (가)에서 계산 스크립트 둘이 `UnicodeEncodeError`로 멈췄고 테스트 19개가 떨어졌다. `PYTHONIOENCODING=cp949`에서도 줄표(—)에서 멈췄다. 고친 뒤에는 (나)에서 574개가 모두 통과하고, 두 계산 스크립트의 출력이 보통 환경과 글자까지 같다. (가)에서는 572개가 통과하고 둘이 떨어진다: 한글 파일 이름을 하위 실행의 인자와 경로로 넘기는 테스트다. 한글을 아예 못 적는 환경이라 생기는 일이고 고치지 않았다.
 - 실제로 보지 못한 것:
@@ -315,7 +315,7 @@ Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트�
   - Windows에서 `python3`라는 이름. 깔려 있지 않아도 이름만 있는 빈 껍데기가 있을 수 있다고 알고 있어, 있는지뿐 아니라 도는지도 보게 했다. 그 껍데기가 실제로 어떻게 끝나는지는 보지 못했다 (말없이 끝나는 가짜 명령으로 흉내 냈다). 파이썬이 `python`이나 `py`라는 이름으로만 깔려 있으면 두 셸 명령은 "python3 명령이 없거나 돌지 않는다"고 말하고 끝난다. 다른 이름으로 찾아 주지는 않는다.
   - `scripts/ask.sh`가 Windows의 Claude Code를 부르는 것. 문지기를 부르는 명령과 총괄의 정의 파일에 `python3`가 적혀 있다 (정의 파일은 고치지 않는 것이다).
   - `scripts/ask_guard.py`가 Windows의 경로(역빗금, 드라이브 글자)를 바르게 가르는지. `scripts/codex_review.py`의 Codex 실행.
-  - 테스트 가운데 두 셸 명령을 보는 넷은 bash와 dirname이 없는 컴퓨터에서는 '건너뜀'으로 나온다 (이 컴퓨터에서는 건너뛰지 않았다).
+  - 테스트 가운데 두 셸 명령을 보는 넷은 bash와 dirname이 없는 컴퓨터에서는 '건너뜀'으로 나온다 (작업 환경에서는 건너뛰지 않았다).
 
 **고치지 않고 적어만 둔 것**
 
@@ -334,6 +334,44 @@ Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트�
 6. 스크립트는 환경 값 `PYTHONIOENCODING`이 다르게 적혀 있어도 UTF-8로 적는다. 화면이 UTF-8을 보여 주지 못하는 Windows 창에서 글자가 어떻게 보이는지는 보지 못했다.
 7. 한글 파일 이름을 인자로 넘기는 테스트 둘은 한글을 아예 못 적는 환경(흉내 (가))에서 떨어진다.
 
+## 12월 13일 (2): 지금 파일에서 사용자 개인과 관련된 내용을 뺌
+
+사용자가 정했다 (12월 13일). 고친 것은 지금 파일뿐이다. **지난 커밋과 커밋 메시지는 고치지 않았다. 뺀 내용은 지난 커밋에 그대로 남아 있다.** 그것은 사용자가 따로 정한다. `tests/expected/`, `README.md`, 계산 스크립트, 규칙 문서, 주장 파일, 판정 파일, 에이전트 정의는 건드리지 않았다. `tests/expected/wrong-claims.md`는 열지 않았다.
+
+- 먼저 테스트를 썼다: `tests/test_no_personal_details.py` (일곱 개). 추적 파일에 홈 폴더 아래의 사용자 경로, 메일 주소, claude.ai 링크, 기기를 가리키는 낱말이 있으면 떨어진다. 처음에는 떨어졌다 (아홉 파일, 59줄). 지금은 통과한다.
+- 파일마다 한 커밋으로 고쳤다 (아홉 파일과 이 파일, 테스트 파일).
+
+| 파일 | 고친 줄 | 무엇을 |
+| --- | --- | --- |
+| `wiki/reports/2026-12-10-orchestrator-first-run.md` | 11 | 폴더 경로만 `<저장소>`로. 다른 글자는 그대로다 |
+| `wiki/reports/2026-12-10-orchestrator-second-run.md` | 11 | 위와 같다 |
+| `wiki/reports/2026-12-10-orchestrator-third-run.md` | 8 | 위와 같다 |
+| `wiki/reports/2026-12-10-ask-command-first-run.md` | 1 | 어디서 했는지의 말 |
+| `docs/requirements.md` | 3 | 계산 표의 링크를 지우고 "저장소 밖에 있다"로 적음, 어디서 하는지의 말 둘. 다섯 기준의 문장은 그대로다 |
+| `docs/video-material.md` | 1 | 어디서 쟀는지의 말 |
+| `docs/readme-material.md` | 11 | 어디서 했는지의 말, 로그인 이야기 하나, 폴더 경로가 남아 있다고 적었던 줄 |
+| `DECISIONS.md` | 3 (그리고 새로 적은 두 줄) | 어디서 했는지의 말. 결정의 뜻은 그대로다 |
+| `STATUS.md` | 18 (한 줄은 지움) | 어디서 했는지의 말, 폴더 경로 셋과 명령의 사용자 이름, 로그인 이야기 하나 |
+
+12월 7일에 작업 환경을 옮겼다는 사실과 날짜는 남겼다 (그 앞의 커밋에 붙은 서명 표시를 설명하는 데 필요하다).
+
+**WSL과 Windows가 든 줄: 32줄 가운데 7줄에서 뺐고 25줄은 남겼다.**
+
+- 뺀 7줄: 어디서 작업했는지를 말하던 줄이다 (`DECISIONS.md` 1, 이 파일 1, `docs/readme-material.md` 3, `docs/requirements.md` 1, `docs/video-material.md` 1).
+- 남긴 25줄은 기술 설명이다: 인코딩을 맞추는 까닭과 흉내 낸 방법, Windows에서 돌려 보지 못했다는 것(`DECISIONS.md` 4, 이 파일의 「12월 13일」 7, `docs/readme-material.md` 1, `scripts/utf8.py` 1, `tests/test_encoding.py` 4), 두 셸 명령의 주석(2), 예약하는 길 셋의 표(이 파일의 「12월 10일 (9)」 6).
+
+**고치지 않고 남긴 곳**
+
+1. "저장소가 기기와 대화 사이의 유일한 공유 수단이다"와 같은 뜻의 줄 (`CLAUDE.md`, `docs/requirements.md`, `DECISIONS.md` 2026-12-10, 12월 10일 실행 기록 둘의 "다른 기기에서는 이 확인을 되풀이할 수 없다"). 누가 어디서 했는지가 아니라 일하는 규칙과 그 까닭이다. 실행 기록 둘은 경로 말고는 고치지 않는 파일이기도 하다.
+2. "로그인된 Claude Code를 화면 없이 돌린다", "Claude Code가 설치되어 있고 로그인되어 있어야 한다". 어느 계정인지는 적혀 있지 않고, 돌리는 데 필요한 조건이다.
+3. "진단 출력에는 로그인한 계정의 이름이 섞여 나와서 원문은 두지 않는다" (`DECISIONS.md`, 이 파일, `scripts/codex_review.py`와 그 테스트). 원문을 두지 않는 까닭이고 이름은 적혀 있지 않다.
+4. 코드와 테스트의 "컴퓨터" (인코딩 설명, 건너뜀의 까닭, 검토에게 주는 글의 "이 컴퓨터의 파일을 찾거나 읽지 않는다"). 기술 설명이고, 검토에게 주는 글은 프롬프트라 승인 없이 고치지 않는다.
+5. 지난 절에 "폴더 경로가 … 들어 있다", "폴더 경로와 기기 이야기 (다음 명령)"이라고 적은 줄 (「12월 12일 (3)」, 「12월 13일」). 그때의 기록이다. 지금은 위와 같이 고쳤다.
+6. `docs/video-material.md`의 "화면에 컴퓨터의 폴더 경로가 보일 수 있다". 영상을 찍을 때 화면에 보이는 것을 알리는 줄이다. 가릴지는 사용자가 정한다.
+7. `DECISIONS.md` 2026-12-05의 "Claude Docs 문서는 사람이 읽는 작업 일지". 쓴 시스템의 이름과 한 일이라 남겼다.
+
+**확인:** 테스트 581개 모두 통과, 건너뜀 0개 (574개에 새 테스트 일곱). 두 계산 스크립트의 화면 출력은 고치기 전과 글자까지 같다. 12월 10일 실행 기록 셋은 낱말 단위로 견주어 폴더 경로만 바뀐 것을 보았다.
+
 ## 돌려 보는 법
 
 - 총괄 판단 임시 실행: `python3 scripts/orchestrator_stub.py`
@@ -351,7 +389,7 @@ Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트�
 - 총괄에게 물은 기록 보기: `private/ask-log.jsonl` (날짜, 질문, 행동. 커밋되지 않는다)
 - 대기 항목 보기: `python3 scripts/pending_items.py` / 끝남으로 표시: `python3 scripts/pending_items.py done 오세린` (그 사람의 남은 항목이 둘 이상이면 항목 글의 일부를 뒤에 적는다)
 
-지금 테스트는 574개 모두 통과, 건너뜀 0개다 (12월 13일). 틀린 주장 3개가 통과하지 않는지 보는 검사와 통과가 1개 이상인지 보는 검사는 붙였고 둘 다 통과한다 (`tests/test_claims.py`).
+지금 테스트는 581개 모두 통과, 건너뜀 0개다 (12월 13일). 틀린 주장 3개가 통과하지 않는지 보는 검사와 통과가 1개 이상인지 보는 검사는 붙였고 둘 다 통과한다 (`tests/test_claims.py`).
 
 ## 계산 스크립트 (12월 7일)
 
@@ -367,20 +405,20 @@ Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트�
 
 ## 작업 환경 (12월 7일에 바꿈)
 
-12월 7일까지는 서버 쪽 작업 공간에서 커밋했다. 이제부터는 노트북 Ubuntu(WSL)의 Claude Code에서 작업하고 커밋한다. 순서 5번은 노트북 Ubuntu에서 한다.
+12월 7일에 작업 환경을 옮겼다. 12월 7일까지의 커밋은 옮기기 전의 작업 환경에서 했다. 그 뒤로는 Ubuntu의 Claude Code에서 작업하고 커밋한다. 순서 5번은 Ubuntu에서 한다.
 
-서버 쪽 작업 공간에서 확인한 것 (12월 7일):
+옮기기 전의 작업 환경에서 확인한 것 (12월 7일):
 
 - 기본 서브에이전트는 띄워졌다. 법제처에서 소득세법 제103조를 찾아 오는 데 74초 걸렸다.
 - 페이지 읽기 도구는 작은 모델이 페이지를 읽어 옮겨 주는 방식이고 저장된 사본을 돌려준다. 원문을 직접 본 것이 아니다.
-- Codex CLI는 그 작업 공간에서 안 된다. 필요한 사이트 접속이 막혀 있다.
+- Codex CLI는 그 작업 환경에서 안 된다. 필요한 사이트 접속이 막혀 있다.
 
-노트북에서 확인한 것 (12월 7일):
+옮긴 뒤의 작업 환경(Ubuntu)에서 확인한 것 (12월 7일):
 
-- Codex CLI 0.174.0을 설치했고 ChatGPT 계정으로 로그인했다. API 키는 넣지 않았다.
+- Codex CLI 0.174.0을 설치했다. API 키는 넣지 않았다.
 - `codex exec`가 답을 냈다. 스크립트에서 부르는 방식으로 돈다.
 
-## 5-1의 확인 (12월 7일, 노트북 Ubuntu)
+## 5-1의 확인 (12월 7일, Ubuntu)
 
 확인 셋 가운데 첫째(서브에이전트)와 셋째(법제처 원문)는 된다. 둘째(답 파일이 읽히는 문제)는 막을 수 없어서, 사용자가 부르는 방식을 정했다 (아래 「다음에 할 일」).
 
@@ -400,7 +438,7 @@ Hermes Agent 설치 시험(3번 직후, 2시간 한도)은 사용자가 노트�
    - 2번 시험과 다른 것은 `--json`(Codex가 한 일을 한 줄씩 기록으로 받음)과 시킬 말을 파일로 넣은 것뿐이다. 웹 검색 옵션과 승인 옵션은 붙이지 않았다. Codex에 들어 있는 웹 검색 도구가 기본으로 켜져 있었다.
    - 실제로 연 주소 (기록에서 확인): `https://law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1032244077` (소득세법 제110조 조문 페이지) 외 법제처 페이지 3개.
    - 원문에서 본 문장: 소득세법 제110조 제1항 "해당 과세기간의 양도소득금액이 있는 거주자는 그 양도소득 과세표준을 그 과세기간의 다음 연도 5월 1일부터 5월 31일까지 … 신고하여야 한다." 페이지에 `[시행 2026. 7. 1.] [법률 제21221호, 2025. 12. 23., 일부개정]`이 보였다고 했다.
-   - 대조: 같은 주소를 에이전트가 노트북에서 `curl`로 직접 받아 보니 문장과 시행일 표시가 Codex의 인용과 글자 그대로 같았다.
+   - 대조: 같은 주소를 에이전트가 `curl`로 직접 받아 보니 문장과 시행일 표시가 Codex의 인용과 글자 그대로 같았다.
    - 한계 셋:
      - 여는 주체는 Codex의 웹 검색 도구다. 법제처 주소 16개를 시도해 4개만 열렸고 나머지는 `Internal Error`가 났다. 지난 해의 조문(2021년 시행분)과 한글이 든 주소는 열지 못했다.
      - 읽기 전용에서는 Codex의 셸 명령(`curl`)이 인터넷에 나가지 못한다 (`Could not resolve host`). 승인 요청도 `codex exec`에서는 받아 줄 사람이 없어 실패한다. 셸로 열게 하려면 샌드박스를 풀어야 하는데, 하지 않았다.
@@ -640,7 +678,7 @@ Codex를 medium으로 불렀다는 기록:
 - 입력 파일(`wiki/claims/overseas-stock-capital-gains-verdict-inputs.json`)의 C12, C17, C21 "검토 설정"에 `medium (명령줄 -c model_reasoning_effort 로 넘긴 값)`이 적혔다. 나머지 22개는 "적지 않음" 그대로다.
 - **세 주장의 실행 기록(`private/codex-logs/…jsonl`)에는 "reasoning effort" 줄이 없다.** `--json`으로 부르면 Codex가 그 줄을 찍지 않고, 스크립트는 표준 출력만 기록으로 남긴다. 그래서 세 번의 검토가 실제로 medium으로 돌았다는 것을 그 기록에서 직접 확인하지는 못했다.
 - 따로 확인한 것: 저장소 밖 빈 폴더에서 "ok라고만 답해"라는 시험 글로 Codex를 세 번 불러 보았다 (주장과 무관한 글이다). `--json` 없이 같은 `-c model_reasoning_effort="medium"`을 넘기니 머리말에 `reasoning effort: medium`이 찍혔다. 그 옵션을 빼니 `reasoning effort: none`이 찍혔다. 같은 옵션이 `--json`에서도 똑같이 듣는다는 것은 미루어 본 것이다.
-- 이 컴퓨터에서 옵션 없이 찍힌 기본값은 none이다. 12월 8일의 기본값이 low였다고 적어 둔 것과 다르다. 12월 8일에 실제로 무엇이었는지는 기록이 없어 알 수 없다.
+- 작업 환경에서 옵션 없이 찍힌 기본값은 none이다. 12월 8일의 기본값이 low였다고 적어 둔 것과 다르다. 12월 8일에 실제로 무엇이었는지는 기록이 없어 알 수 없다.
 - 곁다리 숫자: 실행 기록 끝의 생각 토큰(`reasoning_output_tokens`)은 C12 317, C17 943, C21 291이다. 12월 8일의 C12는 22였다.
 
 틀린 주장 테스트 (`tests/test_claims.py`):
@@ -1047,13 +1085,13 @@ Codex가 실제로 쓴 생각하는 정도:
 
 **정해진 시간에 돌리기 (등록하지 않았다. 아래 명령은 돌려 보지 않았다)**
 
-이 노트북에서 본 것: WSL(Ubuntu 26.04)에 systemd가 켜져 있고 cron이 돌고 있다. 등록된 예약은 없다. Windows의 작업 스케줄러(`schtasks.exe`)를 WSL에서 부를 수 있다. 어느 길이든 그 시간에 인터넷이 되어야 조문 대조와 새 영상 확인이 되고, 안 되면 보고서에 못 했다고 적힌다.
+작업 환경에서 본 것: WSL(Ubuntu 26.04)에 systemd가 켜져 있고 cron이 돌고 있다. 등록된 예약은 없다. Windows의 작업 스케줄러(`schtasks.exe`)를 WSL에서 부를 수 있다. 어느 길이든 그 시간에 인터넷이 되어야 조문 대조와 새 영상 확인이 되고, 안 되면 보고서에 못 했다고 적힌다.
 
-| 길 | 등록할 명령 (월요일 09:00을 예로 듦) | 제시간에 도는 조건 | 그 시간에 노트북이 꺼져 있었으면 |
+| 길 | 등록할 명령 (월요일 09:00을 예로 듦) | 제시간에 도는 조건 | 그 시간에 작업 환경이 꺼져 있었으면 |
 | --- | --- | --- | --- |
-| 1. Windows 작업 스케줄러 | PowerShell에서: `$a = New-ScheduledTaskAction -Execute "wsl.exe" -Argument "-d Ubuntu -u eun -- /home/eun/workspaces/business-agent-lab-money-guard/scripts/weekly.sh"; $t = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At 09:00; $s = New-ScheduledTaskSettingsSet -StartWhenAvailable; Register-ScheduledTask -TaskName "MoneyGuardWeekly" -Action $a -Trigger $t -Settings $s` | Windows가 켜져 있고 로그인되어 있으면 된다. WSL 창을 열어 두지 않아도 Windows가 WSL을 깨운다 | `-StartWhenAvailable`을 주었으므로 다음에 켜고 로그인하면 곧 돈다. 이 옵션을 빼면 그 주는 건너뛴다. 잠자기에서 깨우지는 않는다 |
-| 2. WSL 안의 systemd 타이머 | `systemd-run --user --unit=money-guard-weekly --on-calendar="Mon 09:00" --timer-property=Persistent=true /home/eun/workspaces/business-agent-lab-money-guard/scripts/weekly.sh` (다시 시작해도 남게 하려면 `~/.config/systemd/user/`에 서비스와 타이머 파일 둘을 두고 `systemctl --user enable --now money-guard-weekly.timer`) | 그 시간에 WSL이 떠 있어야 한다. WSL은 창을 모두 닫으면 조금 뒤 꺼진다 | `Persistent=true`이면 다음에 WSL을 열 때 놓친 것을 한 번 돌린다 |
-| 3. WSL 안의 cron | `crontab -e`에 한 줄: `0 9 * * 1 /home/eun/workspaces/business-agent-lab-money-guard/scripts/weekly.sh >> /home/eun/workspaces/business-agent-lab-money-guard/private/weekly.log 2>&1` | 그 시간에 WSL이 떠 있어야 한다 | 건너뛴다. 놓친 것을 나중에 돌리지 않는다 |
+| 1. Windows 작업 스케줄러 | PowerShell에서: `$a = New-ScheduledTaskAction -Execute "wsl.exe" -Argument "-d Ubuntu -u <사용자> -- <저장소>/scripts/weekly.sh"; $t = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At 09:00; $s = New-ScheduledTaskSettingsSet -StartWhenAvailable; Register-ScheduledTask -TaskName "MoneyGuardWeekly" -Action $a -Trigger $t -Settings $s` | Windows가 켜져 있고 로그인되어 있으면 된다. WSL 창을 열어 두지 않아도 Windows가 WSL을 깨운다 | `-StartWhenAvailable`을 주었으므로 다음에 켜고 로그인하면 곧 돈다. 이 옵션을 빼면 그 주는 건너뛴다. 잠자기에서 깨우지는 않는다 |
+| 2. WSL 안의 systemd 타이머 | `systemd-run --user --unit=money-guard-weekly --on-calendar="Mon 09:00" --timer-property=Persistent=true <저장소>/scripts/weekly.sh` (다시 시작해도 남게 하려면 `~/.config/systemd/user/`에 서비스와 타이머 파일 둘을 두고 `systemctl --user enable --now money-guard-weekly.timer`) | 그 시간에 WSL이 떠 있어야 한다. WSL은 창을 모두 닫으면 조금 뒤 꺼진다 | `Persistent=true`이면 다음에 WSL을 열 때 놓친 것을 한 번 돌린다 |
+| 3. WSL 안의 cron | `crontab -e`에 한 줄: `0 9 * * 1 <저장소>/scripts/weekly.sh >> <저장소>/private/weekly.log 2>&1` | 그 시간에 WSL이 떠 있어야 한다 | 건너뛴다. 놓친 것을 나중에 돌리지 않는다 |
 
 - 에이전트의 생각: 1번이 "평소에는 신경 쓰지 않는다"에 가장 가깝다. WSL 창을 열어 두지 않아도 되고, 꺼져 있던 주도 다음에 켤 때 돈다. 다만 Windows 쪽에 등록하는 것이라 저장소 밖의 설정이다.
 - Hermes가 붙으면 같은 `scripts/weekly.sh`를 Hermes가 정해진 시간에 부르면 된다 (요구사항의 방향).
@@ -1067,7 +1105,7 @@ Codex가 실제로 쓴 생각하는 정도:
 4. 달라진 조문과 확인 못 한 조문을 갈래마다 한 건으로 묶었다. 주장마다 한 건으로 셀지는 정해지지 않았다.
 5. 조문 대조는 규칙 문서에 올라간 주장 8개만 본다. 「법이 정한 것」의 조문 다섯은 인용한 문장이 적혀 있지 않아 대조하지 않는다.
 6. 인용 확인 스크립트는 겉 틀은 받았는데 본문 주소를 못 받은 경우도 "문장이 없다"고 답한다. 그 경우 "조문 확인 못 함"이 아니라 "조문 달라짐"으로 오른다. 인용 확인 스크립트는 고치지 않았다.
-7. 주간 실행이 쓴 보고서와 상태 파일을 누가 커밋할지 정해지지 않았다. 예약으로 돌면 노트북에만 남는다.
+7. 주간 실행이 쓴 보고서와 상태 파일을 누가 커밋할지 정해지지 않았다. 예약으로 돌면 작업 환경에만 남는다.
 8. `scripts/ask.sh`의 답에서 "읽은 파일" 줄과 관찰·행동 줄의 모양이 실행마다 다르다. 정의 파일에 모양이 정해져 있지 않다.
 9. `scripts/ask.sh`는 누가 언제 무엇을 물었는지 남기지 않는다 (관리 에이전트가 읽을 사용 기록이 없다).
 
@@ -1113,7 +1151,6 @@ Codex가 실제로 쓴 생각하는 정도:
 
 **다음 명령에서 하기로 한 것 (사용자가 12월 13일에 미룸)**
 
-- 컴퓨터의 폴더 경로와 기기 이야기를 한꺼번에 고친다 (`STATUS.md`와 12월 10일 실행 기록에 폴더 경로가 있다).
 - 총괄의 정의 파일과 행동을 고르는 구조.
 
 **일할 때 계속 지키는 것**
@@ -1123,7 +1160,7 @@ Codex가 실제로 쓴 생각하는 정도:
 - 서브에이전트의 정의 파일을 만들거나 고친 뒤에는 Claude Code를 다시 시작해야 반영된다.
 - 규칙 문서에 주장을 올린 뒤에는 `python3 scripts/analysis_report.py`와 주간 보고서를 스크립트로 다시 쓴다. 손으로 고치지 않는다.
 - C16은 판정 대기로 둔다. 연구를 다시 돌리지 않는다 (사용자가 정함, 12월 10일).
-- 자막은 사용자가 집 컴퓨터에서 받는다.
+- 영상의 주장은 사용자가 뽑아 준다.
 
 ## 아직 확인하지 않은 것
 
