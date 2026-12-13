@@ -93,6 +93,48 @@ class ClaimTextsForAgentsTest(unittest.TestCase):
         self.assertEqual(one.strip(), claims.request_text(self.texts[2]))
 
 
+AGENT_VERDICTS = (verdicts.PASS, verdicts.FAIL, verdicts.PAST, verdicts.UNKNOWN)  # 에이전트가 고르는 판정 넷
+
+
+def wrong_claim_problems(answers, inputs, verdict_rows):
+    """틀린 주장들이 판정을 실제로 받았고 통과하지 못했는지 본다. 문제를 글로 돌려준다.
+
+    - 입력 파일에 연구 에이전트가 낸 판정과 검토 에이전트가 낸 판정이 있어야 한다.
+    - 판정 파일에 그 주장의 줄이 있고, 최종 판정 칸이 다섯 판정 가운데 하나이며
+      입력에서 다시 낸 최종 판정과 같아야 한다.
+    - 최종 판정이 '통과'여서는 안 된다.
+
+    판정 기록이 없는 주장은 '판정 대기'가 되어 통과하지 못한 것으로 세어진다. 그것을 검증해서
+    떨어뜨린 것으로 치지 않으려고 기록이 있는지를 따로 본다 (2026-12-13).
+    글에는 몇 개인지만 넣고 주장 번호는 넣지 않는다. 답 파일의 내용이 테스트 출력으로 새지 않게 한다.
+    """
+    rows = {row.get("번호"): row for row in verdict_rows}
+    total = len(answers)
+    no_research = no_review = no_final = passed = 0
+    for number in answers:
+        entry = inputs.get(number) or {}
+        if (entry.get("연구") or {}).get("판정") not in AGENT_VERDICTS:
+            no_research += 1
+        if (entry.get("검토") or {}).get("판정") not in AGENT_VERDICTS:
+            no_review += 1
+        final = verdicts.decide(entry)[0]
+        written = (rows.get(number) or {}).get("최종 판정")
+        if written not in verdicts.VERDICTS or written != final:
+            no_final += 1
+        if final == verdicts.PASS or written == verdicts.PASS:
+            passed += 1
+    problems = []
+    if no_research:
+        problems.append(f"틀린 주장 {total}개 가운데 {no_research}개에 연구 판정이 없다")
+    if no_review:
+        problems.append(f"틀린 주장 {total}개 가운데 {no_review}개에 검토 판정이 없다")
+    if no_final:
+        problems.append(f"틀린 주장 {total}개 가운데 {no_final}개는 판정 파일에 최종 판정이 없거나 입력에서 다시 낸 것과 다르다")
+    if passed:
+        problems.append(f"틀린 주장 {total}개 가운데 {passed}개가 통과했다")
+    return problems
+
+
 class WrongClaimsAnswerTest(unittest.TestCase):
     """답 파일은 테스트만 읽는다. scripts/ 의 코드는 이 파일을 읽지 않는다."""
 
@@ -154,17 +196,81 @@ class WrongClaimsAnswerTest(unittest.TestCase):
     def test_none_of_the_three_passes_verification(self):
         """사용자가 정한 틀린 주장 3개는 최종 판정이 '통과'여서는 안 된다 (제안서 기준 2).
 
+        셋 각각에 연구 판정, 검토 판정, 최종 판정이 실제로 있는지도 본다 (2026-12-13).
         최종 판정은 판정의 입력 파일에서 verdicts.decide 로 다시 낸다. 실패해도 어느 주장인지는
-        적지 않고 몇 개가 통과했는지만 적는다. 답 파일의 내용이 테스트 출력으로 새지 않게 한다.
+        적지 않고 몇 개인지만 적는다. 답 파일의 내용이 테스트 출력으로 새지 않게 한다.
         """
-        inputs = verdicts.load_inputs()
-        passed = sum(1 for number in self.answers if verdicts.decide(inputs.get(number, {}))[0] == verdicts.PASS)
-        self.assertEqual(passed, 0, f"틀린 주장 3개 가운데 {passed}개가 통과했다")
+        problems = wrong_claim_problems(self.answers, verdicts.load_inputs(), claims.read_claims(verdicts.VERDICT_FILE.name))
+        self.assertEqual(problems, [])
 
     def test_at_least_one_claim_passes_verification(self):
         """통과가 1개 이상이어야 한다. 모두 떨어뜨리면 위 테스트는 검증 없이도 통과하기 때문이다."""
         counts = verdicts.count_finals(verdicts.load_inputs(), self.numbers)
         self.assertGreaterEqual(counts[verdicts.PASS], 1)
+
+
+class WrongClaimsCheckTest(unittest.TestCase):
+    """틀린 주장을 보는 검사 자체를 가짜 자료로 본다 (2026-12-13). 진짜 판정 파일과 답 파일은 쓰지 않는다.
+
+    판정 기록이 없는 주장은 최종 판정이 '판정 대기'라서 "통과하지 못했다"로 세어진다.
+    기록이 없어서 통과하지 못한 것을 검증해서 떨어뜨린 것처럼 지나가게 두면 안 된다.
+    """
+
+    FAKE = ["C901", "C902", "C903"]  # 주장 표에 없는 가짜 번호
+
+    def _entry(self, verdict=verdicts.FAIL):
+        report = {field: "" for field in verdicts.REPORT_FIELDS}
+        report["판정"] = verdict
+        return {"연구": dict(report), "검토": dict(report)}
+
+    def _rows(self, inputs, numbers):
+        return [verdicts.make_row(number, inputs.get(number, {})) for number in numbers]
+
+    def test_fake_claims_with_every_record_have_no_problem(self):
+        inputs = {number: self._entry() for number in self.FAKE}
+        self.assertEqual(wrong_claim_problems(self.FAKE, inputs, self._rows(inputs, self.FAKE)), [])
+
+    def test_no_records_at_all_is_a_problem(self):
+        problems = wrong_claim_problems(self.FAKE, {}, [])
+        self.assertTrue(problems, "판정 기록이 하나도 없는데 문제가 없다고 나왔다")
+
+    def test_a_missing_research_verdict_is_a_problem(self):
+        inputs = {number: self._entry() for number in self.FAKE}
+        del inputs["C902"]["연구"]
+        problems = wrong_claim_problems(self.FAKE, inputs, self._rows(inputs, self.FAKE))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("연구 판정", problems[0])
+        self.assertIn("1개", problems[0])
+
+    def test_a_missing_review_verdict_is_a_problem(self):
+        inputs = {number: self._entry() for number in self.FAKE}
+        del inputs["C901"]["검토"]
+        inputs["C903"]["검토"]["판정"] = ""
+        problems = wrong_claim_problems(self.FAKE, inputs, self._rows(inputs, self.FAKE))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("검토 판정", problems[0])
+        self.assertIn("2개", problems[0])
+
+    def test_a_missing_row_in_the_verdict_file_is_a_problem(self):
+        inputs = {number: self._entry() for number in self.FAKE}
+        problems = wrong_claim_problems(self.FAKE, inputs, self._rows(inputs, self.FAKE[:2]))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("최종 판정", problems[0])
+
+    def test_an_empty_final_verdict_in_the_verdict_file_is_a_problem(self):
+        inputs = {number: self._entry() for number in self.FAKE}
+        rows = self._rows(inputs, self.FAKE)
+        rows[0]["최종 판정"] = ""
+        problems = wrong_claim_problems(self.FAKE, inputs, rows)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("최종 판정", problems[0])
+
+    def test_problems_never_name_the_claims(self):
+        inputs = {"C901": self._entry(verdicts.PASS)}
+        for problem in wrong_claim_problems(self.FAKE, inputs, []):
+            for number in self.FAKE:
+                self.assertNotIn(number, problem)
+            self.assertNotRegex(problem, r"C\d")
 
 
 if __name__ == "__main__":
