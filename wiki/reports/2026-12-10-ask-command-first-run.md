@@ -6,7 +6,7 @@
 
 - 지금 로그인된 Claude Code를 화면 없이 돌린다: `claude -p "<질문>" --agent orchestrator --output-format text --strict-mcp-config --allowedTools Read "Bash(python3 scripts/orchestrator.py:*)"`
 - `--agent orchestrator`가 총괄의 정의 파일(`.claude/agents/orchestrator.md`)을 그 실행의 에이전트로 쓴다. 허락한 도구는 파일 읽기와 판단 스크립트 한 명령뿐이다. 권한 확인을 끄는 옵션은 쓰지 않았다.
-- API 키를 쓰지 않는다. 키와 토큰의 환경 값은 있어도 Claude Code에 넘기지 않는다. 이 컴퓨터에는 그런 값이 없었다.
+- API 키를 쓰지 않는다. 키와 토큰의 환경 값은 있어도 Claude Code에 넘기지 않는다. 작업 환경에는 그런 값이 없었다.
 - 대기 항목: 명령이 환경 값 `MONEY_GUARD_KEEP_PENDING=1`을 넣어 두고, 총괄이 정의 파일의 명령대로 옵션 없이 돌린 판단 스크립트가 그 값을 보고 쌓는다.
 
 ## 두 질문의 결과
