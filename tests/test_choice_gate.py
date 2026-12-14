@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import choice_gate as gate  # noqa: E402
+import expected_values as ev  # noqa: E402
 import home_acquisition_tax as home  # noqa: E402
 import orchestrator as o  # noqa: E402
 import orchestrator_stub as stub  # noqa: E402
@@ -180,7 +181,47 @@ class BlockFourTradeAdviceTest(GateCase):
 class AmountsTest(GateCase):
     """금액은 계산 스크립트만 낸다. 총괄이 계산을 고르면 지금의 decide 가 내는 글과 글자까지 같은 글이 나온다."""
 
-    def test_the_nine_cases_give_the_same_text_as_the_scorecard(self):
+    @staticmethod
+    def lines_of(answer):
+        """답의 "- 이름: 값" 꼴의 줄을 {이름: 값의 글} 로."""
+        return dict(re.findall(r"^- ([^:\n]+): (\S+)", answer, flags=re.MULTILINE))
+
+    def test_the_amounts_of_the_nine_cases_are_the_values_the_user_set(self):
+        """총괄이 계산을 골라 받아들여진 답의 금액을 tests/expected/ 의 검산용 값과 견준다. 값은 읽기만 한다.
+
+        2026-12-14의 검토: 아래의 "두 길이 같은 글을 낸다"는 테스트는 두 쪽이 같은 계산 함수를 써서 금액이 맞는지를 말해 주지 않는다.
+        """
+        compared = 0
+        overseas, homes = ev.read_overseas(), ev.read_home()
+        for case, person in PEOPLE.items():
+            is_home = case in "LMN"
+            seen = house(**{"인물": person, "취득 표의 사례": case}) if is_home else stock(**{"인물": person, "거래 파일의 사례": case, "매도의 결제일": []})
+            self.new_question()
+            got = self.lines_of(self.choose(seen, CALC)[gate.ANSWER])
+            row = homes[case] if is_home else overseas[case]
+            if not is_home:  # 취득세의 표에는 인물 칸이 없다
+                self.assertEqual(row["인물"], person)
+            for column in ev.HOME_AMOUNTS if is_home else [*ev.OVERSEAS_AMOUNTS, ev.PAYABLE_COLUMN]:
+                with self.subTest(case=case, column=column):
+                    text = got[column.replace(" (원)", "")]
+                    if text == "비과세":
+                        self.assertEqual((column, row[ev.HOME_EXEMPT_COLUMN]), ("농어촌특별세 (원)", "비과세"))
+                        self.assertEqual(ev.to_amount(row[column]), 0)
+                    else:
+                        self.assertTrue(text.endswith("원"))
+                        self.assertEqual(ev.to_amount(text[:-1]), ev.to_amount(row[column]))
+                    compared += 1
+            if is_home:
+                with self.subTest(case=case, column=ev.HOME_RATE_COLUMN):
+                    self.assertEqual(ev.to_rate(got[ev.HOME_RATE_COLUMN]), ev.to_rate(row[ev.HOME_RATE_COLUMN]))
+                    compared += 1
+        self.assertEqual(compared, 6 * 4 + 3 * 5, "견준 건수: 양도소득세 여섯 사례의 네 금액, 취득세 세 사례의 네 금액과 세율")
+
+    def test_the_two_paths_give_the_same_text_for_the_nine_cases(self):
+        """총괄이 계산을 고르는 길과 채점표(decide)의 길이 같은 글을 낸다. 이 테스트가 보는 것은 그것뿐이다.
+
+        두 길은 같은 계산 함수를 쓴다. 그래서 이 테스트는 금액이 맞는지를 말해 주지 않는다 (금액은 위의 테스트가 검산용 값과 견준다).
+        """
         for case, person in PEOPLE.items():
             seen = house(**{"인물": person, "취득 표의 사례": case}) if case in "LMN" else stock(**{"인물": person, "거래 파일의 사례": case, "매도의 결제일": []})
             with self.subTest(case=case):
