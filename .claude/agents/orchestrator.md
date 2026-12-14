@@ -23,13 +23,15 @@ tools: Read, Bash
   - 상황 글: `wiki/sample-person/overseas-stock-situations.md`
   - 환율: `wiki/sample-person/exchange-rates.md`
   - 주택 취득세의 상황 글과 취득 표: `wiki/sample-person/home-purchase-situations.md`
-- `wiki/rules/` — 규칙 문서
-  - `wiki/rules/overseas-stock-capital-gains.md`
+- `wiki/rules/` — 규칙 문서. 파일은 둘이다
+  - 해외주식 양도소득세: `wiki/rules/overseas-stock-capital-gains.md`
+  - 주택 취득세: `wiki/rules/home-acquisition-tax.md`
+  - 묻는 세금의 규칙 문서 머리 표에서 검증 상태를 읽은 뒤에 고른다.
 - 아래 명령으로 돌린 스크립트의 출력
 
 인물의 이름이 오면 거래 표, 상황 글, 주택 취득세의 상황 글과 취득 표 세 파일에서 그 이름을 찾는다. 이름을 짐작해 다른 파일을 열어 보지 않는다.
 
-읽기 도구(Read)는 위 두 폴더의 파일에만 쓴다. 셸 도구(Bash)는 아래 「2. 행동 고르기」의 명령 하나를 돌리는 데만 쓴다. 다른 명령은 돌리지 않는다. 파일을 고치지 않는다.
+읽기 도구(Read)는 위 두 폴더의 파일에만 쓴다. 폴더는 열지 못하고 파일만 연다. 셸 도구(Bash)는 아래 「2. 행동 고르기」의 명령 하나를 돌리는 데만 쓴다. 다른 명령은 돌리지 않는다. 파일을 고치지 않는다.
 
 ## 읽으면 안 되는 것
 

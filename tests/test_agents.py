@@ -143,6 +143,15 @@ class OrchestratorAgentTest(unittest.TestCase):
         self.assertNotIn("몇 번 막혔는지도 적는다. 이 줄에 금액이나 수를 적지 않는다", self.body)
         self.assertIn("막힌 적이 있으면 막힌 횟수도 적는다. 이 줄에 적는 수는 그 횟수 하나뿐이다. 금액이나 그 밖의 수는 적지 않는다.", self.body)
 
+    def test_both_rule_documents_are_named_and_read_before_choosing(self):
+        """사용자가 정함 (2026-12-14): 다섯 번째 실행에서 총괄이 취득세의 규칙 문서를 열지 않고 골랐고, 폴더를 열어 보려 했다."""
+        reading = self.body.split("## 읽어도 되는 것")[1].split("## 읽으면 안 되는 것")[0]
+        for name in ["wiki/rules/overseas-stock-capital-gains.md", "wiki/rules/home-acquisition-tax.md"]:
+            self.assertIn(f"`{name}`", reading)
+            self.assertTrue((ROOT / name).exists())
+        self.assertIn("묻는 세금의 규칙 문서 머리 표에서 검증 상태를 읽은 뒤에 고른다", reading)
+        self.assertIn("폴더는 열지 못하고 파일만 연다", reading)
+
     def test_observation_fields_and_values_are_the_ones_the_script_reads(self):
         for field in self.o.FIELDS:
             with self.subTest(field=field):
