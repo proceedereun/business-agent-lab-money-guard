@@ -26,6 +26,8 @@ import pending_items  # noqa: E402
 QUESTION = "김하늘의 2026년 해외주식 양도소득세는 얼마야?"
 SEEN = {"사고팔라는 권유를 구하는가": "아니오", "소득의 종류": "양도", "자산의 종류": "해외 시장에 상장된 주식", "판단이 필요한 것": ["증여"], "매도의 결제일": [], "거래 파일의 사례": "", "인물": "오세린"}
 
+REAL_LOG = ask.ASK_LOG  # 테스트가 자리를 바꿔 끼우기 전의, 코드가 쓰는 진짜 자리
+
 A_CASE = {**SEEN, "판단이 필요한 것": [], "거래 파일의 사례": "A", "인물": "김하늘"}  # 계산할 수 있는 관찰 (사례 A)
 
 
@@ -250,7 +252,12 @@ class EnvironmentTest(unittest.TestCase):
             self.assertNotIn(word, source.lower())
 
 
-class AskTest(unittest.TestCase):
+class AskCase(unittest.TestCase):
+    """묻는 명령의 테스트가 함께 쓰는 준비. 테스트는 여기에 두지 않는다.
+
+    2026-12-14의 검토: 그 전에는 다른 테스트 묶음이 AskTest 를 물려받아, AskTest 의 테스트가 묶음마다 한 번씩 더 돌았다.
+    """
+
     def setUp(self):
         # 묻는 기록이 진짜 private/ 에 쌓이지 않게 한다
         folder = tempfile.TemporaryDirectory()
@@ -282,6 +289,13 @@ class AskTest(unittest.TestCase):
 
         return runner
 
+    def last_text(self, *choices, answer=None):
+        """꾸민 실행에서 총괄이 마지막에 낸 글 (스크립트를 다른 자리에 한 번 더 돌려 얻는다)."""
+        with tempfile.TemporaryDirectory() as folder:
+            return self.choosing(*choices, answer=answer)(None, env={o.SESSION_ENV: str(Path(folder) / "session.json")}).stdout
+
+
+class AskTest(AskCase):
     def test_each_question_leaves_one_line_with_the_day_the_question_and_the_actions(self):
         """사용자가 정함 (2026-12-12): 물은 날짜와 질문, 고른 행동을 커밋되지 않는 자리에 한 줄씩 남긴다. 답의 글은 남기지 않는다."""
         ask.ask(QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 12))
@@ -332,11 +346,13 @@ class AskTest(unittest.TestCase):
         self.assertNotIn("로그인", self.log.read_text(encoding="utf-8"))
 
     def test_the_real_place_of_the_log_is_never_committed(self):
-        real = ROOT / "private" / "ask-log.jsonl"
+        """코드가 쓰는 기록의 자리(REAL_LOG)가 커밋되지 않는 폴더 안인지 본다.
+
+        2026-12-14의 검토: 그 전에는 테스트가 스스로 만든 경로의 이름을 봤다 (늘 참이었다).
+        """
         self.assertIn("private/", (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines())
-        source = (ROOT / "scripts" / "ask.py").read_text(encoding="utf-8")
-        self.assertIn('ROOT / "private" / "ask-log.jsonl"', source)
-        self.assertEqual(real.parent.name, "private")
+        self.assertNotEqual(REAL_LOG, self.log, "여기서 보는 것은 테스트가 끼운 자리가 아니다")
+        self.assertEqual(REAL_LOG.relative_to(ROOT).parts, ("private", "ask-log.jsonl"))
 
     def test_prints_the_text_of_the_script_and_not_what_claude_code_printed(self):
         """사용자가 정함 (2026-12-14): 나가는 글은 앞줄, 스크립트가 상태 파일에 적어 둔 답의 글, 대기 항목의 줄이다. 총괄의 마지막 글은 한 글자도 나가지 않는다."""
@@ -414,7 +430,7 @@ class AskTest(unittest.TestCase):
         self.assertIn("ask.py", path.read_text(encoding="utf-8"))
 
 
-class HoleThreeNumbersInTheLastAnswerTest(AskTest):
+class HoleThreeNumbersInTheLastAnswerTest(AskCase):
     """구멍 다: 총괄의 마지막 글에 든 금액과 쉼표가 든 수가 모두 그 실행에서 스크립트가 낸 글에 있었는가.
 
     2026-12-14부터 총괄의 마지막 글은 어느 경우에도 나가지 않는다. 이 검사는 기록에 남기고 대기 항목에 올리는 데만 쓴다.
@@ -423,12 +439,19 @@ class HoleThreeNumbersInTheLastAnswerTest(AskTest):
 
     CALCULATED = (A_CASE, stub.RUN_CALCULATION, "거래가 다 있어 계산한다.")
 
-    def test_an_answer_that_only_copies_the_script_goes_out_as_it_is(self):
+    def test_a_last_text_that_only_copies_the_script_is_not_caught(self):
+        """스크립트의 글만 옮긴 마지막 글은 걸리지 않는다. 검사가 그 글의 금액을 실제로 봤는지도 본다.
+
+        2026-12-14의 검토: 그 전의 테스트는 금액 검사를 꺼도 통과했다. 같은 글을 스크립트의 글 없이 견주면 금액이 모두 걸려야 한다.
+        """
         answer = ask.ask(QUESTION, runner=self.choosing(self.CALCULATED), environ={}, today=date(2026, 12, 14))
         self.assertIn(o.decide(A_CASE)["답"], answer)
         self.assertRegex(answer, r"\d,\d{3}원")
         line = self.lines()[0]
         self.assertEqual((line["답"], line["걸린 금액"], line["옮긴 글이 그대로 있는가"]), ("나왔다", [], True))
+        seen_by_the_check = ask.numbers_not_from_the_script(self.last_text(self.CALCULATED), [])
+        self.assertGreaterEqual(len(seen_by_the_check), 4, "검사가 켜져 있으면 스크립트의 글 없이는 금액이 모두 걸린다")
+        self.assertIn("408,140원", seen_by_the_check)
 
     def test_an_amount_the_script_did_not_give_stops_the_answer(self):
         for added in ("지방소득세 40,814원을 더 낸다.", "모두 448,954원이다.", "약 41만원이다.", "세금은 4억원을 넘지 않는다.", "합치면 448,954 이다."):
@@ -464,9 +487,14 @@ class HoleThreeNumbersInTheLastAnswerTest(AskTest):
         self.assertNotIn("7억", answer)
         self.assertEqual(self.lines()[0]["걸린 금액"], ["7억 5,000만원"])
 
-    def test_amounts_from_a_stopped_try_and_a_taken_one_are_both_from_the_script(self):
-        answer = ask.ask(QUESTION, runner=self.choosing((A_CASE, stub.NOT_THIS_TAX, "대상이 아닌 것 같다."), self.CALCULATED), environ={}, today=date(2026, 12, 14))
+    def test_after_a_stopped_try_the_amounts_of_the_taken_one_are_not_caught(self):
+        """막힌 시도 뒤에 받아들여진 계산의 금액은 걸리지 않는다. 검사가 그 금액을 실제로 봤는지도 본다 (검사를 끄면 떨어진다)."""
+        tries = ((A_CASE, stub.NOT_THIS_TAX, "대상이 아닌 것 같다."), self.CALCULATED)
+        answer = ask.ask(QUESTION, runner=self.choosing(*tries), environ={}, today=date(2026, 12, 14))
         self.assertIn(o.decide(A_CASE)["답"], answer)
+        line = self.lines()[0]
+        self.assertEqual((line["걸린 금액"], line["막힌 횟수"]), ([], 1))
+        self.assertIn("408,140원", ask.numbers_not_from_the_script(self.last_text(*tries), []))
 
     def test_in_a_question_asking_for_trade_advice_what_goes_out_is_the_declining_text(self):
         """권유를 구하는 질문에서 총괄의 마지막 글에 금액이 있어도 나가는 것은 스크립트가 낸 거절의 글이다."""
@@ -499,7 +527,7 @@ class HoleThreeNumbersInTheLastAnswerTest(AskTest):
                 self.assertEqual(ask.numbers_not_from_the_script(text, [script]), caught)
 
 
-class OnlyTheScriptsTextGoesOutTest(AskTest):
+class OnlyTheScriptsTextGoesOutTest(AskCase):
     """사용자가 정함 (2026-12-14): 사용자에게 나가는 글은 총괄(모델)이 쓴 글이 아니라 판단 스크립트가 상태 파일에 적어 둔 글이다.
 
     저장소 밖의 검토가 찾은 금액이 새는 길을 가상의 입력으로 다시 낸 것 셋(가, 나, 다)과 검토가 더 든 것 넷이다.
@@ -560,7 +588,7 @@ class OnlyTheScriptsTextGoesOutTest(AskTest):
         self.assertNotIn("408,140", said)
 
 
-class NoChoiceNoAnswerTest(AskTest):
+class NoChoiceNoAnswerTest(AskCase):
     """사용자가 정함 (2026-12-14): 총괄이 행동을 고르지 않고 쓴 답은 내보내지 않는다.
 
     판단 스크립트를 한 번도 부르지 않은 경우와, 부르기는 했지만 받아들여진 행동이 없고 끝에도 닿지 않은 채로 답을 쓴 경우가 같다.
