@@ -15,7 +15,7 @@
 
 - 시간은 에이전트가 12월 12일에 Ubuntu에서 명령을 실제로 돌려 잰 것이다. 명령이 끝나는 데 걸린 시간이고, 화면을 읽거나 말하는 시간은 들어 있지 않다.
 - 화면에 컴퓨터의 폴더 경로(로그인 이름이 든 `/home/…`)가 보일 수 있다. 터미널의 앞머리와 문지기가 낸 오류 글에 들어 있다. 가릴지는 사용자가 정한다.
-- `scripts/ask.sh`는 모델을 거친다. 찍을 때 관찰을 적은 첫 줄의 모양이 아래와 다를 수 있다. 금액과 행동은 스크립트가 낸다.
+- `scripts/ask.sh`는 모델을 거친다. 찍을 때 관찰을 적은 첫 줄의 모양이 아래와 다를 수 있다. 금액은 스크립트가 낸다. 12월 14일부터 행동은 총괄(모델)이 고르고 스크립트는 막기만 한다. **이 구조로는 아직 `scripts/ask.sh`를 돌려 보지 않았다. 아래 표의 `scripts/ask.sh` 장면의 화면과 시간은 12월 12일의 옛 구조에서 본 것이다.**
 - `scripts/weekly.sh`는 인터넷을 쓴다. 12월 12일에 돌린 실행마다 열리지 않은 주소가 달랐고 할 일의 건수도 12건, 13건으로 달랐다. 찍을 때의 건수는 아래와 다를 수 있다. 돌리면 그날 날짜의 보고서 파일이 새로 써진다.
 - 어느 주장이 일부러 넣은 틀린 주장인지는 이 재료에 적지 않았다. 화면에서 번호를 말할지는 사용자가 정한다.
 
@@ -36,7 +36,7 @@
 | 11 | 4 | 판정 대기가 빠짐없이 실리는지의 테스트 | `python3 -m unittest -v tests.test_analysis_report tests.test_weekly_report.WeeklyReportTest.test_every_claim_waiting_for_a_verdict_is_in_the_report_exactly_once` | `Ran 21 tests`, `OK` | 1.1초 |
 | 12 | 과제 요건 | 총괄이 다른 명령을 돌리려다 막힌 기록 | `wiki/reports/2026-12-12-ask-guard-check.md`를 연다 (`grep -n '막' wiki/reports/2026-12-12-ask-guard-check.md`) | "남궁석의 실행에서 총괄이 이번에도 `grep`을 돌리려 했고, 문지기가 막았다" | 0.1초 안 |
 | 13 | 과제 요건 | 문지기가 막는 것을 그 자리에서 | `echo '{"tool_name":"Bash","tool_input":{"command":"grep -c 사례 wiki/sample-person/home-purchase-situations.md"}}' \| python3 scripts/ask_guard.py; echo 끝난 값 $?` 그리고 `echo '{"tool_name":"Read","tool_input":{"file_path":"docs/requirements.md"}}' \| python3 scripts/ask_guard.py; echo 끝난 값 $?` | "이 명령은 돌리지 않았다 …", "이 파일은 열지 않았다 …", 두 번 모두 "끝난 값 2" | 0.1초 안 (둘 다) |
-| 14 | 과제 요건 | 관찰이 달라지면 행동이 달라진다 | `python3 scripts/orchestrator_stub.py` | 입력마다 다른 행동의 줄 ("계산 스크립트 실행", 넘김, 되묻기 등) | 0.1초 안 |
+| 14 | 과제 요건 | 관찰이 달라지면 행동이 달라진다 | `python3 scripts/orchestrator_stub.py` | 입력마다 다른 행동의 줄 ("계산 스크립트 실행", 넘김, 되묻기 등). 12월 14일부터 이것은 채점표다. 총괄이 고르고 스크립트가 막는 것은 `python3 -m unittest -v tests.test_choice_gate`로 보인다 (모델 없이 돈다. 시간은 재지 않았다) | 0.1초 안 |
 | 15 | 4 | 판정 대기를 사람이 정하는 자리 | `grep -n '판정 대기' wiki/reports/2026-12-12-weekly-report.md` 그리고 판정 파일 `wiki/claims/home-acquisition-tax-verdicts.md`에서 최종 판정이 판정 대기인 줄, `python3 scripts/pending_items.py` | 주간 보고서의 "[판정 대기]" 줄과 까닭("연구와 검토의 판정이 다름"), 판정 파일의 그 주장 줄, 대기 항목 여덟 줄("[남아 있음] …") | 0.1초 안 (셋 다) |
 
 걸린 시간의 합 (명령이 끝나는 데 걸린 시간만, 열다섯 장면): **약 95초.**
