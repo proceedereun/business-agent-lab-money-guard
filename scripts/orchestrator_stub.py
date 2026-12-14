@@ -84,7 +84,9 @@ def choose_action(state):
         return REQUEST_REVIEW, "연구만 통과했고 다른 모델의 검토가 남았다"
 
     if state["calc_result"] is None:
-        return RUN_CALCULATION, "규칙이 검증됐고 정보가 다 있다"
+        # 까닭의 글이 검증 상태를 넘겨 말하지 않게 한다 (사용자가 정함, 2026-12-13). 2026-12-13까지의 글은 "규칙이 검증됐고 정보가 다 있다"였다.
+        # 진짜 길에서는 규칙 문서가 '일부 검증'이어도 이 자리에 온다 (orchestrator._rule_status).
+        return RUN_CALCULATION, "규칙 문서가 금액을 내도 되는 상태이고 정보가 다 있다"
     return ANSWER_COMPUTED, "스크립트 결과가 있다"
 
 

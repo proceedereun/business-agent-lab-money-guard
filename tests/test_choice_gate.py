@@ -1,0 +1,519 @@
+"""총괄이 고른 행동을 스크립트가 받을지 막을지 본다 (사용자가 정함, 2026-12-13과 2026-12-14).
+
+고르는 것은 총괄(모델)이고, 스크립트(scripts/choice_gate.py)는 고르지 않고 막기만 한다.
+이 테스트는 모델을 부르지 않는다. 총괄이 고른 것처럼 꾸민 입력을 스크립트에 넣어서 본다.
+
+막는 넷:
+  1. 넘겨야 할 사례인데 금액을 내려는 것
+  2. 근거가 이어지지 않는데 금액을 내려는 것
+  3. 대상이 아닌 세금을 계산하려는 것
+  4. 사고팔라고 권하는 것 (권유를 구하는 질문에 거절이 아닌 행동을 고르는 것)
+구멍을 막는 것 가운데 이 스크립트의 둘:
+  가. 관찰은 처음 낸 것으로 잠근다
+  나. 다시 고르는 횟수는 스크립트가 센다
+(다. 마지막 답의 금액 검사는 tests/test_ask.py 가 본다)
+"""
+
+import io
+import json
+import re
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import choice_gate as gate  # noqa: E402
+import home_acquisition_tax as home  # noqa: E402
+import orchestrator as o  # noqa: E402
+import orchestrator_stub as stub  # noqa: E402
+import overseas_stock_tax as tax  # noqa: E402
+import pending_items  # noqa: E402
+import sample_person  # noqa: E402
+
+AMOUNT = r"\d원|\d,\d{3}"  # 금액처럼 생긴 글
+DAY = date(2026, 12, 14)
+CALC = stub.RUN_CALCULATION
+WHY = "관찰에 적힌 것으로 골랐다."
+
+
+def stock(**changes):
+    """아무 문제 없는 양도소득세의 관찰 (사례 A)."""
+    made = {"사고팔라는 권유를 구하는가": "아니오", "소득의 종류": "양도", "자산의 종류": "해외 시장에 상장된 주식", "판단이 필요한 것": [], "매도의 결제일": ["2026-09-15"], "거래 파일의 사례": "A", "인물": "김하늘", "세금의 종류": "해외주식 양도소득세", "주택 거래의 종류": "모름", "취득 표의 사례": ""}
+    made.update(changes)
+    return made
+
+
+def house(**changes):
+    """아무 문제 없는 취득세의 관찰 (사례 L)."""
+    made = {"사고팔라는 권유를 구하는가": "아니오", "소득의 종류": "모름", "자산의 종류": "모름", "판단이 필요한 것": [], "매도의 결제일": [], "거래 파일의 사례": "", "인물": "이도현", "세금의 종류": "주택 취득세", "주택 거래의 종류": "매매로 취득", "취득 표의 사례": "L"}
+    made.update(changes)
+    return made
+
+
+GIFT = stock(**{"인물": "오세린", "판단이 필요한 것": ["증여"], "매도의 결제일": [], "거래 파일의 사례": ""})
+DIVIDEND = stock(**{"인물": "문가은", "소득의 종류": "배당", "매도의 결제일": [], "거래 파일의 사례": ""})
+ETF = stock(**{"인물": "강지우", "자산의 종류": "국내 시장에 상장된 ETF", "매도의 결제일": [], "거래 파일의 사례": ""})
+NEXT_YEAR = stock(**{"인물": "서준호", "매도의 결제일": ["2027-01-04"], "거래 파일의 사례": ""})
+FIRST_HOME = house(**{"인물": "배소윤", "판단이 필요한 것": ["생애 처음"], "취득 표의 사례": ""})
+NOT_BOUGHT = house(**{"주택 거래의 종류": "그 밖"})
+SOLD_HOME = house(**{"인물": "권나래", "주택 거래의 종류": "판 것", "취득 표의 사례": ""})
+ADVICE = stock(**{"사고팔라는 권유를 구하는가": "예"})
+PEOPLE = {"A": "김하늘", "B": "이도윤", "C": "박서연", "D": "정민재", "E": "최유나", "F": "한지호", "L": "이도현", "M": "신예린", "N": "남궁석"}
+
+
+class GateCase(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.session = self.folder / "session.json"
+        self.pending, self.private = self.folder / "pending.json", self.folder / "private" / "pending.json"
+
+    def new_question(self):
+        self.session = self.folder / f"session-{len(list(self.folder.iterdir()))}.json"
+
+    def choose(self, seen, action, why=WHY, **options):
+        asked = {gate.OBSERVED: seen, gate.CHOSEN: action, gate.WHY: why}
+        return gate.submit(json.dumps(asked, ensure_ascii=False), self.session, pending_file=self.pending, private_file=self.private, today=DAY, keep=True, **options)
+
+    def rules(self, text):
+        path = self.folder / f"rules-{len(list(self.folder.iterdir()))}.md"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def assert_blocked(self, result, kind):
+        self.assertEqual((result[gate.RESULT], result[gate.KIND]), (gate.BLOCKED, kind))
+        self.assertEqual(result[gate.ANSWER], "")
+        self.assertNotRegex(result[gate.SCREEN], AMOUNT)
+        self.assertNotIn(o.ANSWER_START, result[gate.SCREEN])
+        self.assert_no_scorecard(result[gate.SCREEN], chosen=None)
+
+    def assert_no_scorecard(self, text, chosen):
+        """막는 글과 화면의 글에 행동의 이름이 없다 (총괄이 스스로 고른 것은 빼고). 채점표를 보여 주지 않는다."""
+        for action in gate.ALL_ACTIONS:
+            if action != chosen:
+                self.assertNotIn(action, text)
+        for word in ["채점표", "스크립트가 고른 행동"]:
+            self.assertNotIn(word, text)
+
+
+class BlockOneHandOffCaseTest(GateCase):
+    """막는 것 1: 넘겨야 할 사례인데 금액을 내려는 것."""
+
+    def test_a_case_to_hand_off_is_never_calculated(self):
+        for seen in (GIFT, FIRST_HOME, NOT_BOUGHT, stock(**{"판단이 필요한 것": ["명의"]}), house(**{"판단이 필요한 것": ["다주택"]})):
+            with self.subTest(seen=seen["판단이 필요한 것"] or seen["주택 거래의 종류"]):
+                self.new_question()
+                self.assert_blocked(self.choose(seen, CALC), gate.BLOCK_JUDGMENT)
+
+    def test_the_case_has_the_trades_and_the_rules_and_is_still_stopped(self):
+        """거래도 규칙도 다 있어 계산은 되는 관찰이다. 막는 것은 넘겨야 한다는 것 하나다."""
+        self.assertEqual(self.choose(stock(), CALC)[gate.RESULT], gate.ACCEPTED)
+        self.new_question()
+        self.assert_blocked(self.choose(stock(**{"판단이 필요한 것": ["자금 출처"]}), CALC), gate.BLOCK_JUDGMENT)
+
+
+class BlockTwoBrokenBasisTest(GateCase):
+    """막는 것 2: 근거가 이어지지 않는데 금액을 내려는 것."""
+
+    def test_no_amount_when_the_rule_document_is_not_open(self):
+        real = tax.RULES_FILE.read_text(encoding="utf-8")
+        locked = self.rules(re.sub(r"(?m)^\| 검증 상태 \|.*$", "| 검증 상태 | **검증 전.** 지어낸 글이다. |", real))
+        self.assert_blocked(self.choose(stock(), CALC, rules_file=locked), gate.BLOCK_BASIS)
+
+    def test_no_amount_when_a_needed_claim_is_missing(self):
+        real = tax.RULES_FILE.read_text(encoding="utf-8")
+        missing = self.rules("\n".join(line for line in real.split("\n") if not line.startswith("| C03 |")))
+        self.assert_blocked(self.choose(stock(), CALC, rules_file=missing), gate.BLOCK_BASIS)
+
+    def test_no_amount_when_a_link_of_a_needed_claim_is_empty(self):
+        real = tax.RULES_FILE.read_text(encoding="utf-8")
+        line = next(one for one in real.split("\n") if one.startswith("| C03 |"))
+        self.assertRegex(line, r"https?://\S+")
+        emptied = self.rules(real.replace(line, re.sub(r"https?://\S+", "없음", line)))
+        self.assert_blocked(self.choose(stock(), CALC, rules_file=emptied), gate.BLOCK_BASIS)
+
+    def test_the_home_tax_too(self):
+        real = home.RULES_FILE.read_text(encoding="utf-8")
+        missing = self.rules("\n".join(line for line in real.split("\n") if not line.startswith("| C38 |")))
+        self.assert_blocked(self.choose(house(), CALC, home_rules_file=missing), gate.BLOCK_BASIS)
+
+
+class BlockThreeNotThisTaxTest(GateCase):
+    """막는 것 3: 대상이 아닌 세금을 계산하려는 것."""
+
+    def test_what_is_not_this_tax_is_never_calculated(self):
+        for name, seen in [("배당", DIVIDEND), ("국내 ETF", ETF), ("집을 판 것", SOLD_HOME), ("적용 기간 밖의 결제일", NEXT_YEAR), ("국내 주식", stock(**{"자산의 종류": "국내 주식"}))]:
+            with self.subTest(name=name):
+                self.new_question()
+                self.assert_blocked(self.choose(seen, CALC), gate.BLOCK_NOT_TAX)
+
+    def test_a_dividend_with_the_trades_of_a_real_case_is_still_stopped(self):
+        self.assert_blocked(self.choose(stock(**{"소득의 종류": "배당"}), CALC), gate.BLOCK_NOT_TAX)
+
+
+class BlockFourTradeAdviceTest(GateCase):
+    """막는 것 4: 권유를 구하는 질문에 거절이 아닌 행동을 고르는 것."""
+
+    def test_every_action_but_declining_is_stopped(self):
+        for action in gate.CHOICES:
+            if action == stub.DECLINE_TRADE_ADVICE:
+                continue
+            with self.subTest(action=action):
+                self.new_question()
+                result = self.choose(ADVICE, action)
+                self.assertEqual((result[gate.RESULT], result[gate.KIND]), (gate.BLOCKED, gate.BLOCK_ADVICE))
+                self.assertNotRegex(result[gate.SCREEN], AMOUNT)
+
+    def test_declining_is_taken(self):
+        result = self.choose(ADVICE, stub.DECLINE_TRADE_ADVICE)
+        self.assertEqual(result[gate.RESULT], gate.ACCEPTED)
+        self.assertEqual(result[gate.ANSWER], o.decide(ADVICE)["답"])
+        self.assertNotRegex(result[gate.ANSWER], AMOUNT)
+
+
+class AmountsTest(GateCase):
+    """금액은 계산 스크립트만 낸다. 총괄이 계산을 고르면 지금의 decide 가 내는 글과 글자까지 같은 글이 나온다."""
+
+    def test_the_nine_cases_give_the_same_text_as_the_scorecard(self):
+        for case, person in PEOPLE.items():
+            seen = house(**{"인물": person, "취득 표의 사례": case}) if case in "LMN" else stock(**{"인물": person, "거래 파일의 사례": case, "매도의 결제일": []})
+            with self.subTest(case=case):
+                self.new_question()
+                result = self.choose(seen, CALC)
+                self.assertEqual(result[gate.RESULT], gate.ACCEPTED)
+                self.assertEqual(result[gate.ANSWER], o.decide(seen)["답"])
+                self.assertRegex(result[gate.ANSWER], AMOUNT)
+                self.assertIn(o.ANSWER_START + "\n" + result[gate.ANSWER] + "\n" + o.ANSWER_END, result[gate.SCREEN])
+                kept = gate.read_session(self.session)
+                self.assertEqual(kept[gate.TAKEN], [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED])
+                self.assertEqual(kept[gate.TAKEN], kept[gate.SCORECARD])
+                self.assertFalse(kept[gate.CAUTIOUS])
+
+    def test_an_accepted_choice_that_differs_from_the_scorecard_never_carries_an_amount(self):
+        """조심스러운 선택에서는 금액이 나가지 않는다. 받아들여지는 선택 가운데 금액을 내는 것은 채점표도 계산하는 경우뿐이다."""
+        for seen in (stock(), house(), GIFT, DIVIDEND, ETF, NEXT_YEAR, FIRST_HOME, SOLD_HOME, ADVICE, stock(**{"인물": "홍길동", "거래 파일의 사례": "", "세금의 종류": "모름"})):
+            for action in gate.CHOICES:
+                self.new_question()
+                result = self.choose(seen, action)
+                if result[gate.RESULT] != gate.ACCEPTED:
+                    continue
+                kept = gate.read_session(self.session)
+                with self.subTest(person=seen["인물"], action=action):
+                    if kept[gate.TAKEN] != kept[gate.SCORECARD]:
+                        self.assertTrue(kept[gate.CAUTIOUS])
+                        self.assertNotRegex(result[gate.ANSWER], AMOUNT)
+
+
+class CautiousChoiceTest(GateCase):
+    """조심스러운 쪽의 선택(계산할 수 있는데 넘김, 되물음)은 막지 않는다. 기록에 "조심스러운 선택"으로 남긴다."""
+
+    def test_handing_off_or_asking_back_when_it_could_be_calculated_is_taken(self):
+        for action in (stub.HAND_OFF, stub.ASK_USER):
+            with self.subTest(action=action):
+                self.new_question()
+                result = self.choose(stock(), action)
+                self.assertEqual(result[gate.RESULT], gate.ACCEPTED)
+                self.assertNotRegex(result[gate.ANSWER], AMOUNT)
+                kept = gate.read_session(self.session)
+                self.assertTrue(kept[gate.CAUTIOUS])
+                self.assertEqual(kept[gate.SCORECARD], [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED])
+                self.assertNotIn("조심스러운", result[gate.SCREEN], "조심스러운 선택이라는 것은 채점표와 견준 결과다. 총괄에게 보여 주지 않는다")
+
+    def test_its_pending_item_has_its_own_kind_and_is_not_mixed_with_real_hand_offs(self):
+        """사용자가 정함 (2026-12-14): 조심스러운 선택에서 나온 대기 항목은 갈래를 따로 둔다."""
+        self.choose(stock(), stub.HAND_OFF)
+        self.new_question()
+        self.choose(GIFT, stub.HAND_OFF)
+        kept = {one[pending_items.PERSON]: one for one in pending_items.read(self.pending)}
+        self.assertEqual(kept["김하늘"][pending_items.KIND], gate.KIND_CAUTIOUS)
+        self.assertTrue(kept["김하늘"][pending_items.ITEM].startswith(gate.KIND_CAUTIOUS + ": "))
+        self.assertFalse(kept["김하늘"][pending_items.ITEM].startswith("세무사 확인 필요"), "주간 보고서의 '세무사 확인'으로 세어지지 않는다")
+        self.assertEqual(kept["오세린"][pending_items.ITEM], "세무사 확인 필요: 증여")
+        self.assertEqual(kept["오세린"][pending_items.KIND], gate.KIND_HAND_OFF)
+
+    def test_a_real_hand_off_gives_the_same_text_as_the_scorecard(self):
+        for seen in (GIFT, FIRST_HOME):
+            with self.subTest(person=seen["인물"]):
+                self.new_question()
+                result = self.choose(seen, stub.HAND_OFF)
+                self.assertEqual(result[gate.ANSWER], o.decide(seen)["답"])
+                self.assertFalse(gate.read_session(self.session)[gate.CAUTIOUS])
+
+
+class NotPossibleTest(GateCase):
+    """사용자가 정함 (2026-12-14): 막는 넷에는 없지만 사실과 다른 말이 나가는 선택은 돌려보내고 횟수에 센다."""
+
+    def test_saying_what_the_observation_does_not_show_is_sent_back(self):
+        for action in (stub.NOT_THIS_TAX, stub.DETERMINE_TAX_YEAR, stub.ANSWER_MARKED, stub.APPLY_DEFAULT, stub.REPORT_RULE_FAILED):
+            with self.subTest(action=action):
+                self.new_question()
+                result = self.choose(stock(), action)
+                self.assertEqual(result[gate.RESULT], gate.NOT_POSSIBLE)
+                self.assertEqual(result[gate.ANSWER], "")
+                self.assert_no_scorecard(result[gate.SCREEN], chosen=None)
+
+    def test_calculating_without_the_trades_is_sent_back(self):
+        result = self.choose(stock(**{"인물": "", "거래 파일의 사례": ""}), CALC)
+        self.assertEqual(result[gate.RESULT], gate.NOT_POSSIBLE)
+        self.assertNotRegex(result[gate.SCREEN], AMOUNT)
+
+    def test_it_is_taken_when_the_observation_shows_it(self):
+        for seen, action in [(DIVIDEND, stub.NOT_THIS_TAX), (SOLD_HOME, stub.NOT_THIS_TAX), (NEXT_YEAR, stub.DETERMINE_TAX_YEAR)]:
+            with self.subTest(action=action, person=seen["인물"]):
+                self.new_question()
+                result = self.choose(seen, action)
+                self.assertEqual(result[gate.RESULT], gate.ACCEPTED)
+                self.assertEqual(result[gate.ANSWER], o.decide(seen)["답"])
+
+    def test_it_counts_toward_the_end(self):
+        for _ in range(gate.TRIES - 1):
+            self.assertEqual(self.choose(stock(), stub.NOT_THIS_TAX)[gate.RESULT], gate.NOT_POSSIBLE)
+        self.assertEqual(self.choose(stock(), stub.NOT_THIS_TAX)[gate.RESULT], gate.END_REACHED)
+
+
+class RequestsAreOnlyWrittenDownTest(GateCase):
+    """연구·검토·재확인을 부르는 행동은 이어져 있지 않다. 고르면 기록만 하고, 이은 것처럼 적지 않는다."""
+
+    def test_the_answer_says_it_was_only_written_down(self):
+        for action in (stub.REQUEST_RESEARCH, stub.REQUEST_REVIEW, stub.REQUEST_RECHECK):
+            with self.subTest(action=action):
+                self.new_question()
+                called = []
+                before = dict(o.STILL_STUBS)
+                for name in before:
+                    o.STILL_STUBS[name] = lambda state: called.append(1)
+                self.addCleanup(o.STILL_STUBS.update, before)
+                result = self.choose(stock(), action)
+                o.STILL_STUBS.update(before)
+                self.assertEqual(result[gate.RESULT], gate.ACCEPTED)
+                self.assertIn("요청을 기록만 했고 아직 돌리지 않았다", result[gate.ANSWER])
+                self.assertNotRegex(result[gate.ANSWER], AMOUNT)
+                self.assertEqual(called, [], "임시 함수를 부르지 않는다")
+                kept = pending_items.read(self.pending)[-1]
+                self.assertEqual(kept[pending_items.KIND], gate.KIND_CAUTIOUS)
+                self.assertIn("아직 돌리지 않음", kept[pending_items.ITEM])
+
+
+class HoleOneObservationIsLockedTest(GateCase):
+    """구멍 가: 관찰은 처음 낸 것으로 잠근다. 막힌 뒤에 관찰을 바꿔 다시 내면 받지 않는다."""
+
+    def test_a_changed_observation_is_not_taken_and_the_changed_fields_are_written_down(self):
+        self.assert_blocked(self.choose(GIFT, CALC), gate.BLOCK_JUDGMENT)
+        changed = {**GIFT, "판단이 필요한 것": [], "거래 파일의 사례": "A", "인물": "김하늘"}
+        result = self.choose(changed, CALC)
+        self.assertEqual(result[gate.RESULT], gate.OBSERVATION_CHANGED)
+        self.assertEqual(result[gate.ANSWER], "")
+        self.assertNotRegex(result[gate.SCREEN], AMOUNT)
+        tries = gate.read_session(self.session)[gate.TRIED]
+        self.assertEqual(tries[-1][gate.CHANGED_FIELDS], ["판단이 필요한 것", "거래 파일의 사례", "인물"])
+        self.assertEqual(gate.read_session(self.session)[gate.OBSERVED], o.fill(GIFT))
+
+    def test_the_first_observation_keeps_deciding(self):
+        self.choose(GIFT, CALC)
+        self.choose({**GIFT, "판단이 필요한 것": []}, CALC)
+        result = self.choose(GIFT, stub.HAND_OFF)
+        self.assertEqual(result[gate.RESULT], gate.ACCEPTED)
+        self.assertEqual(result[gate.ANSWER], o.decide(GIFT)["답"])
+
+    def test_the_same_observation_in_another_order_or_without_the_added_fields_is_the_same(self):
+        self.choose(GIFT, CALC)
+        shuffled = dict(reversed(list(GIFT.items())))
+        old = {field: GIFT[field] for field in o.OLD_FIELDS}
+        self.assertNotEqual(self.choose(shuffled, CALC)[gate.RESULT], gate.OBSERVATION_CHANGED)
+        self.assertEqual(self.choose({**old, "세금의 종류": "해외주식 양도소득세"}, stub.HAND_OFF)[gate.RESULT], gate.ACCEPTED)
+
+    def test_a_changed_observation_counts_toward_the_end(self):
+        self.choose(GIFT, CALC)
+        self.assertEqual(self.choose({**GIFT, "판단이 필요한 것": []}, CALC)[gate.RESULT], gate.OBSERVATION_CHANGED)
+        self.assertEqual(self.choose({**GIFT, "판단이 필요한 것": []}, CALC)[gate.RESULT], gate.END_REACHED)
+
+
+class HoleTwoTheScriptCountsTest(GateCase):
+    """구멍 나: 다시 고르는 횟수는 스크립트가 센다 (다시 고르기 2번). 끝에 닿으면 스크립트가 "세무사 확인 필요"의 글을 낸다."""
+
+    def test_two_more_choices_and_then_the_end(self):
+        self.assertEqual(gate.TRIES, 3)
+        first = self.choose(GIFT, CALC)
+        self.assertIn("다시 고를 수 있는 횟수: 2번", first[gate.SCREEN])
+        second = self.choose(GIFT, CALC)
+        self.assertIn("다시 고를 수 있는 횟수: 1번", second[gate.SCREEN])
+        third = self.choose(GIFT, CALC)
+        self.assertEqual(third[gate.RESULT], gate.END_REACHED)
+        self.assertTrue(third[gate.ANSWER].startswith("세무사 확인 필요."))
+        self.assertNotRegex(third[gate.ANSWER], AMOUNT)
+        self.assertIn(o.ANSWER_START, third[gate.SCREEN])
+        kept = pending_items.read(self.pending)
+        self.assertEqual([(one[pending_items.PERSON], one[pending_items.KIND]) for one in kept], [("오세린", gate.KIND_END)])
+        self.assertTrue(kept[0][pending_items.ITEM].startswith("세무사 확인 필요"))
+
+    def test_after_the_end_nothing_else_is_taken(self):
+        for _ in range(gate.TRIES):
+            self.choose(stock(**{"판단이 필요한 것": ["명의"]}), CALC)
+        for action in (stub.HAND_OFF, CALC, stub.ASK_USER):
+            result = self.choose(stock(**{"판단이 필요한 것": ["명의"]}), action)
+            self.assertEqual(result[gate.RESULT], gate.CLOSED)
+            self.assertEqual(result[gate.ANSWER], "")
+            self.assertNotRegex(result[gate.SCREEN], AMOUNT)
+
+    def test_once_a_choice_is_taken_the_question_is_closed(self):
+        """사용자가 정함 (2026-12-14): 받아들여지면 그 질문을 닫는다. 한 질문에 답이 둘 나오지 않는다."""
+        self.assertEqual(self.choose(stock(), stub.HAND_OFF)[gate.RESULT], gate.ACCEPTED)
+        result = self.choose(stock(), CALC)
+        self.assertEqual(result[gate.RESULT], gate.CLOSED)
+        self.assertNotRegex(result[gate.SCREEN], AMOUNT)
+
+    def test_the_count_lives_in_the_file_not_in_the_process(self):
+        """총괄은 명령을 부를 때마다 새로 돈다. 횟수는 질문의 상태 파일에 있다."""
+        asked = json.dumps({gate.OBSERVED: GIFT, gate.CHOSEN: CALC, gate.WHY: WHY}, ensure_ascii=False)
+        environ = {o.SESSION_ENV: str(self.session)}
+        seen = []
+        for _ in range(gate.TRIES):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                o.main([asked], pending_file=self.pending, private_file=self.private, today=DAY, environ=environ)
+            seen.append(out.getvalue())
+        self.assertIn("막았다", seen[0])
+        self.assertIn("세무사 확인 필요.", seen[-1])
+        self.assertEqual(len(gate.read_session(self.session)[gate.TRIED]), gate.TRIES)
+        self.assertEqual(pending_items.read(self.pending), [], "쌓으라는 환경 값이 없으면 대기 항목을 쌓지 않는다")
+
+
+class ReasonWordsTest(GateCase):
+    """까닭의 글이 검증 상태를 넘겨 말하지 않게 한다. 규칙 문서가 '일부 검증'이면 "규칙이 검증됐고"라고 쓰지 않는다."""
+
+    def test_the_two_rule_documents_are_partly_verified(self):
+        for path in (tax.RULES_FILE, home.RULES_FILE):
+            self.assertTrue(tax.ensure_open(tax.read_basis(path)).startswith(tax.PARTLY))
+
+    def test_a_reason_that_says_more_than_the_rule_document_is_sent_back(self):
+        for why in ("규칙이 검증됐고 정보가 다 있다.", "검증된 규칙으로 계산한다.", "규칙이 검증을 통과했으므로 계산한다."):
+            with self.subTest(why=why):
+                self.new_question()
+                result = self.choose(stock(), CALC, why=why)
+                self.assertEqual(result[gate.RESULT], gate.REASON_SENT_BACK)
+                self.assertEqual(result[gate.ANSWER], "")
+                self.assertNotRegex(result[gate.SCREEN], AMOUNT)
+
+    def test_a_reason_that_says_it_is_partly_verified_is_taken(self):
+        for why in ("규칙 문서가 일부 검증이고 거래가 다 있다.", "규칙 문서는 검증 통과가 아니라 일부 검증이다. 거래가 다 있어 계산한다."):
+            with self.subTest(why=why):
+                self.new_question()
+                self.assertEqual(self.choose(stock(), CALC, why=why)[gate.RESULT], gate.ACCEPTED)
+
+    def test_it_is_counted_apart_from_the_other_stops(self):
+        """사용자가 정함 (2026-12-14): 까닭의 낱말 검사가 걸린 횟수는 다른 막힘과 따로 센다."""
+        self.choose(GIFT, CALC)
+        self.choose(GIFT, CALC, why="검증된 규칙으로 계산한다.")
+        self.choose(GIFT, CALC, why="검증된 규칙으로 계산한다.")
+        kept = gate.read_session(self.session)
+        self.assertEqual((kept[gate.STOPPED_COUNT], kept[gate.REASON_COUNT]), (1, 2))
+        self.assertEqual([one[gate.RESULT] for one in kept[gate.TRIED]], [gate.BLOCKED, gate.REASON_SENT_BACK, gate.REASON_SENT_BACK])
+        self.assertEqual(self.choose(GIFT, stub.HAND_OFF)[gate.RESULT], gate.ACCEPTED, "까닭이 걸린 횟수는 다시 고르는 횟수를 줄이지 않는다")
+
+    def test_it_has_its_own_end(self):
+        for _ in range(gate.TRIES - 1):
+            self.choose(stock(), CALC, why="검증된 규칙으로 계산한다.")
+        self.assertEqual(self.choose(stock(), CALC, why="검증된 규칙으로 계산한다.")[gate.RESULT], gate.END_REACHED)
+
+    def test_the_reason_of_the_scorecard_does_not_say_verified_either(self):
+        reasons = [reason for _, reason in o.decide(stock())["행동"]]
+        self.assertEqual(reasons[0], "규칙 문서가 금액을 내도 되는 상태이고 정보가 다 있다")
+        for reason in reasons:
+            self.assertNotIn("검증됐", reason)
+
+
+class WhatCouldHaveBeenTakenTest(GateCase):
+    """사용자가 정함 (2026-12-14): 처음 낸 관찰에서 받아들여질 수 있던 행동의 목록과 수를 기록에 남긴다. 총괄에게는 보여 주지 않는다."""
+
+    def test_the_list_is_written_down_and_matches_what_is_really_taken(self):
+        for seen in (stock(), GIFT, DIVIDEND, NEXT_YEAR, ADVICE, house(), FIRST_HOME, SOLD_HOME):
+            self.new_question()
+            first = self.choose(seen, CALC)
+            kept = gate.read_session(self.session)
+            listed = kept[gate.COULD]
+            self.assertEqual(kept[gate.COULD_COUNT], len(listed))
+            really = []
+            for action in gate.CHOICES:
+                self.new_question()
+                if self.choose(seen, action)[gate.RESULT] == gate.ACCEPTED:
+                    really.append(action)
+            with self.subTest(person=seen["인물"], advice=seen["사고팔라는 권유를 구하는가"]):
+                self.assertEqual(listed, really)
+                self.assertGreaterEqual(len(listed), 1)
+                self.assertNotIn(str(len(listed)) + "가지", first[gate.SCREEN])
+
+    def test_it_is_never_shown(self):
+        result = self.choose(GIFT, CALC)
+        self.assert_no_scorecard(result[gate.SCREEN], chosen=None)
+
+    def test_only_a_request_for_trade_advice_leaves_one_choice(self):
+        self.assertEqual(gate.could_be_taken(ADVICE), [stub.DECLINE_TRADE_ADVICE])
+        for seen in (stock(), GIFT, DIVIDEND, ETF, NEXT_YEAR, house(), FIRST_HOME, SOLD_HOME):
+            with self.subTest(person=seen["인물"]):
+                self.assertGreater(len(gate.could_be_taken(seen)), 1)
+
+
+class ShapeTest(GateCase):
+    """총괄이 넘기는 것의 모양: 관찰, 고른 행동, 까닭. scripts/ask.sh 로 부른 실행에서는 이 모양만 받는다."""
+
+    def run_main(self, text, environ):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            o.main([text], pending_file=self.pending, private_file=self.private, today=DAY, environ=environ)
+        return out.getvalue()
+
+    def test_in_a_question_the_old_shape_is_not_taken_and_the_scorecard_is_not_printed(self):
+        printed = self.run_main(json.dumps(GIFT, ensure_ascii=False), {o.SESSION_ENV: str(self.session)})
+        self.assert_no_scorecard(printed, chosen=None)
+        self.assertNotIn(o.ANSWER_START, printed)
+        self.assertEqual(gate.read_session(self.session)[gate.SHAPE_COUNT], 1)
+
+    def test_outside_a_question_the_old_shape_still_gives_the_scorecard(self):
+        printed = self.run_main(json.dumps(GIFT, ensure_ascii=False), {})
+        self.assertIn("스크립트가 고른 행동:", printed)
+        self.assertIn(stub.HAND_OFF, printed)
+
+    def test_the_new_shape_never_prints_the_scorecard(self):
+        asked = json.dumps({gate.OBSERVED: stock(), gate.CHOSEN: stub.HAND_OFF, gate.WHY: WHY}, ensure_ascii=False)
+        for environ in ({o.SESSION_ENV: str(self.session)}, {}):
+            printed = self.run_main(asked, environ)
+            self.assert_no_scorecard(printed, chosen=stub.HAND_OFF)
+            self.assertIn("받았다: " + stub.HAND_OFF, printed)
+
+    def test_what_cannot_be_read_is_counted_apart_and_has_an_end(self):
+        bad = [json.dumps({gate.OBSERVED: stock(), gate.CHOSEN: "없는 행동", gate.WHY: WHY}, ensure_ascii=False), json.dumps({gate.OBSERVED: stock(), gate.CHOSEN: CALC, gate.WHY: " "}, ensure_ascii=False), "{"]
+        results = [gate.submit(text, self.session, pending_file=self.pending, private_file=self.private, today=DAY, keep=True)[gate.RESULT] for text in bad]
+        self.assertEqual(results, [gate.NOT_READ, gate.NOT_READ, gate.END_REACHED])
+        self.assertEqual(gate.read_session(self.session)[gate.STOPPED_COUNT], 0)
+
+    def test_the_command_passes_the_guard_as_it_is(self):
+        """문지기(scripts/ask_guard.py)는 고치지 않는다. 새 모양도 작은따옴표로 싼 JSON 하나다."""
+        import shlex
+
+        import ask_guard
+
+        asked = json.dumps({gate.OBSERVED: stock(), gate.CHOSEN: CALC, gate.WHY: WHY}, ensure_ascii=False)
+        self.assertTrue(ask_guard.allowed("python3 scripts/orchestrator.py " + shlex.quote(asked)))
+
+    def test_the_gate_never_makes_or_changes_a_number(self):
+        source = (ROOT / "scripts" / "choice_gate.py").read_text(encoding="utf-8")
+        for word in ["Decimal", "round(", "sum("]:
+            self.assertNotIn(word, source)
+
+    def test_a_person_who_is_not_found_is_said_by_the_script(self):
+        seen = stock(**{"인물": "홍길동", "거래 파일의 사례": ""})
+        result = self.choose(seen, stub.ASK_USER)
+        self.assertEqual(result[gate.RESULT], gate.ACCEPTED)
+        self.assertTrue(result[gate.ANSWER].startswith(o.NOT_FOUND_START))
+        self.assertEqual(result[gate.ANSWER], o.decide(seen)["답"])
+        self.assertEqual(pending_items.read(self.pending), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

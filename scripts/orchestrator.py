@@ -80,6 +80,9 @@ KEEP_OPTION = "--keep-pending"
 KEEP_ENV = "MONEY_GUARD_KEEP_PENDING"
 # 총괄을 부르는 명령(ask.py)이 넣는 환경 값: 고른 행동의 이름을 한 줄 적어 둘 파일. 답의 글은 적지 않는다 (사용자가 정함, 2026-12-12)
 ACTIONS_ENV = "MONEY_GUARD_ACTIONS_FILE"
+# 총괄을 부르는 명령(ask.py)이 넣는 환경 값: 그 질문의 상태 파일 (2026-12-14). 이 값이 있으면 총괄이 고른 행동을 받는 길(choice_gate.py)로만 간다.
+# 관찰만 넘기는 옛 모양은 그 길에서 받지 않는다. 받으면 아래 decide 가 고른 행동(채점표)이 총괄에게 보인다.
+SESSION_ENV = "MONEY_GUARD_SESSION_FILE"
 USAGE = f"쓰는 법: python3 scripts/orchestrator.py [{KEEP_OPTION}] '<관찰을 적은 JSON>'"
 ANSWER_START = "=== 답에 옮길 글: 여기부터 ==="
 ANSWER_END = "=== 답에 옮길 글: 여기까지 ==="
@@ -490,7 +493,7 @@ def decide(seen, rules_file=None, trades=None, max_steps=10, situations=None, ho
     raise RuntimeError("행동이 끝나지 않는다")
 
 
-def keep_pending(seen, result, pending_file=None, private_file=None, today=None):
+def keep_pending(seen, result, pending_file=None, private_file=None, today=None, kind=None):
     """스크립트가 낸 대기 항목을 파일에 적어 둔다. 가상 인물의 것만 저장소의 파일에 둔다.
 
     가상 인물인지는 이름이 두 세금의 표나 상황 글에 있는지로 본다. 이름이 없으면 거래 표나 취득 표의 사례가 적혀 있어야 한다.
@@ -506,7 +509,16 @@ def keep_pending(seen, result, pending_file=None, private_file=None, today=None)
     else:
         sample = seen[CASE] in {trade["case"] for trade in trades} or seen[HOME_CASE] in {purchase["case"] for purchase in purchases}
     path = (pending_file or pending_items.PENDING_FILE) if sample else (private_file or pending_items.PRIVATE_FILE)
-    pending_items.record(result["주간 보고서"], seen[PERSON], case, result["행동"][-1][0], today or date.today(), path)
+    pending_items.record(result["주간 보고서"], seen[PERSON], case, result["행동"][-1][0], today or date.today(), path, kind=kind)
+
+
+def _is_a_choice(text):
+    """넘어온 글이 총괄이 고른 행동을 담은 모양인가 ("고른 행동" 칸이 있는 JSON)."""
+    try:
+        asked = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(asked, dict) and "고른 행동" in asked
 
 
 def main(arguments, pending_file=None, private_file=None, today=None, environ=None):
@@ -515,12 +527,19 @@ def main(arguments, pending_file=None, private_file=None, today=None, environ=No
     if len(rest) != 1 or any(one != KEEP_OPTION for one in options):
         sys.exit(USAGE)
     text = sys.stdin.read() if rest[0] == "-" else rest[0]
+    environ = os.environ if environ is None else environ
+    if environ.get(SESSION_ENV) or _is_a_choice(text):
+        # 총괄이 관찰과 함께 고른 행동을 넘겼다. 이 스크립트는 고르지 않고, 받을지 막을지만 정한다 (사용자가 정함, 2026-12-13)
+        import choice_gate
+
+        keep = bool(options) or environ.get(KEEP_ENV) == "1"
+        print(choice_gate.submit(text, environ.get(SESSION_ENV) or None, pending_file=pending_file, private_file=private_file, today=today, keep=keep)[choice_gate.SCREEN])
+        return
     try:
         seen = json.loads(text)
         result = decide(seen)
     except ValueError as problem:
         sys.exit(f"관찰을 읽지 못했다. 답을 만들지 않았다. {problem}")
-    environ = os.environ if environ is None else environ
     if options or environ.get(KEEP_ENV) == "1":
         keep_pending(seen, result, pending_file, private_file, today)
     if environ.get(ACTIONS_ENV):
