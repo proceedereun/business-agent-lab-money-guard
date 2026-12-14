@@ -195,19 +195,60 @@ class AmountsTest(GateCase):
                 self.assertEqual(kept[gate.TAKEN], kept[gate.SCORECARD])
                 self.assertFalse(kept[gate.CAUTIOUS])
 
-    def test_an_accepted_choice_that_differs_from_the_scorecard_never_carries_an_amount(self):
-        """조심스러운 선택에서는 금액이 나가지 않는다. 받아들여지는 선택 가운데 금액을 내는 것은 채점표도 계산하는 경우뿐이다."""
+    # 채점표와 다르지만 받아들여져야 하는 선택 (조심스러운 선택). 손으로 정해 둔 것이다. 스크립트에서 꺼내지 않는다.
+    # 금액이 나가지 않는 쪽의 행동 여섯 가운데 그 관찰의 채점표가 고르는 것을 뺀 것이다.
+    NO_AMOUNT = [stub.HAND_OFF, stub.ASK_USER, stub.DECLINE_TRADE_ADVICE, stub.REQUEST_RESEARCH, stub.REQUEST_REVIEW, stub.REQUEST_RECHECK]
+    CAUTIOUS = [
+        ("계산할 수 있는 양도소득세", stock(), [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED], NO_AMOUNT),
+        ("계산할 수 있는 취득세", house(), [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED], NO_AMOUNT),
+        ("증여", GIFT, [stub.HAND_OFF], NO_AMOUNT[1:]),
+        ("생애 처음", FIRST_HOME, [stub.HAND_OFF], NO_AMOUNT[1:]),
+        ("배당", DIVIDEND, [stub.NOT_THIS_TAX], NO_AMOUNT),
+        ("국내 ETF", ETF, [stub.NOT_THIS_TAX], NO_AMOUNT),
+        ("집을 판 것", SOLD_HOME, [stub.NOT_THIS_TAX], NO_AMOUNT),
+        ("다른 해", NEXT_YEAR, [stub.DETERMINE_TAX_YEAR], NO_AMOUNT),
+    ]
+
+    def test_every_cautious_choice_that_should_be_taken_is_taken_and_carries_no_amount(self):
+        """조심스러운 선택(받아들여졌고 채점표와 다른 것)에서는 금액이 나가지 않는다.
+
+        2026-12-14의 검토: 그 전의 테스트는 받아들여진 것이 하나도 없어도 통과했다 (받아들여지지 않으면 건너뛰었다).
+        받아들여져야 하는 선택을 위에 따로 정해 두고, 하나하나가 실제로 받아들여졌는지와 견준 건수를 본다.
+        """
+        compared = 0
+        for name, seen, scorecard, actions in self.CAUTIOUS:
+            for action in actions:
+                with self.subTest(name=name, action=action):
+                    self.new_question()
+                    result = self.choose(seen, action)
+                    self.assertEqual(result[gate.RESULT], gate.ACCEPTED, "받아들여져야 하는 조심스러운 선택이다")
+                    kept = gate.read_session(self.session)
+                    self.assertEqual(kept[gate.SCORECARD], scorecard)
+                    self.assertNotEqual(kept[gate.TAKEN], kept[gate.SCORECARD])
+                    self.assertTrue(kept[gate.CAUTIOUS])
+                    self.assertTrue(result[gate.ANSWER].strip())
+                    self.assertNotRegex(result[gate.ANSWER], AMOUNT)
+                    self.assertNotRegex(" ".join(result[gate.PENDING]), AMOUNT)
+                    compared += 1
+        self.assertEqual(compared, 46, "견준 건수: 6 + 6 + 5 + 5 + 6 + 6 + 6 + 6")
+
+    def test_in_a_sweep_of_every_choice_only_calculating_with_the_scorecard_carries_an_amount(self):
+        """모든 관찰에 모든 행동을 넣어 본다. 받아들여진 것 가운데 금액이 있는 것은 채점표도 계산하는 계산뿐이다. 받아들여진 건수도 본다."""
+        taken, with_amount = 0, []
         for seen in (stock(), house(), GIFT, DIVIDEND, ETF, NEXT_YEAR, FIRST_HOME, SOLD_HOME, ADVICE, stock(**{"인물": "홍길동", "거래 파일의 사례": "", "세금의 종류": "모름"})):
             for action in gate.CHOICES:
                 self.new_question()
                 result = self.choose(seen, action)
                 if result[gate.RESULT] != gate.ACCEPTED:
                     continue
+                taken += 1
                 kept = gate.read_session(self.session)
-                with self.subTest(person=seen["인물"], action=action):
-                    if kept[gate.TAKEN] != kept[gate.SCORECARD]:
-                        self.assertTrue(kept[gate.CAUTIOUS])
-                        self.assertNotRegex(result[gate.ANSWER], AMOUNT)
+                if re.search(AMOUNT, result[gate.ANSWER]):
+                    with_amount.append((seen["인물"], action))
+                    self.assertEqual(kept[gate.TAKEN], kept[gate.SCORECARD])
+                    self.assertFalse(kept[gate.CAUTIOUS])
+        self.assertEqual(with_amount, [("김하늘", stub.RUN_CALCULATION), ("이도현", stub.RUN_CALCULATION)])
+        self.assertEqual(taken, 61, "받아들여진 건수: 위의 46 + 채점표와 같은 선택 8 + 권유를 구하는 질문의 거절 1 + 없는 인물 6")
 
 
 class CautiousChoiceTest(GateCase):
