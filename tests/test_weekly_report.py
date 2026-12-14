@@ -467,33 +467,51 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertNotIn("총괄이 금액 없이 답한 것", notes)
         self.assertNotIn("[세무사 확인]", less)
 
-    def test_answers_that_did_not_go_out_are_counted_apart_from_handing_off(self):
-        """사용자가 정함 (2026-12-14): 횟수의 끝, 금액 검사에 걸림, 행동을 고르지 않음은 "[세무사 확인]"과 섞지 않고 갈래를 따로 센다."""
+    def test_answers_that_did_not_go_out_are_things_to_do_one_line_for_each_kind(self):
+        """사용자가 정함 (2026-12-14): 횟수의 끝, 금액 검사에 걸림, 행동을 고르지 않음은 "[세무사 확인]"과 섞지 않는다.
+        할 일로 센다. 갈래마다 한 줄이다. 사용자가 봐야 풀리는 일이기 때문이다. 0건인 갈래는 싣지 않는다."""
         import ask
         import choice_gate as gate
 
         self.assertEqual(pending_items.KINDS_APART, [gate.KIND_END, ask.KIND_HELD, pending_items.KIND_NOT_CHOSEN])
         more = [
-            {"날짜": "2026-12-14", "인물": "김하늘", "사례": "A", "대기 항목": gate.END_ITEM, "행동": o.stub.HAND_OFF, "갈래": gate.KIND_END},
             {"날짜": "2026-12-14", "인물": "박서연", "사례": "C", "대기 항목": ask.HELD_ITEM, "행동": o.stub.HAND_OFF, "갈래": ask.KIND_HELD},
             {"날짜": "2026-12-14", "인물": "한지호", "사례": "F", "대기 항목": ask.HELD_ITEM, "행동": o.stub.HAND_OFF, "갈래": ask.KIND_HELD},
             {"날짜": "2026-12-14", "인물": "이도현", "사례": "L", "대기 항목": ask.NOT_CHOSEN_ITEM, "행동": "", "갈래": pending_items.KIND_NOT_CHOSEN},
         ]
         text = report.render(pending=pending_items.read() + more, today=DAY)
-        self.assertEqual(count_in_first_line(text), count_in_first_line(self.text), "할 일의 수는 늘지 않는다")
+        self.assertEqual(count_in_first_line(text), count_in_first_line(self.text) + 2, "갈래마다 한 줄이다. 0건인 갈래는 싣지 않는다")
+        self.assertEqual(count_in_first_line(text), len(numbered(text)))
         handed = [line for line in numbered(text) if "[세무사 확인]" in line]
-        self.assertEqual(handed, [line for line in numbered(self.text) if "[세무사 확인]" in line])
-        for name in ["김하늘", "박서연", "한지호", "이도현"]:
-            self.assertFalse([line for line in handed if name in line])
+        self.assertEqual([line.split(". ", 1)[1] for line in handed], [line.split(". ", 1)[1] for line in numbered(self.text) if "[세무사 확인]" in line])
+        held = [line for line in numbered(text) if f"[{ask.KIND_HELD}]" in line]
+        self.assertEqual(len(held), 1)
+        self.assertIn("박서연, 한지호", held[0])
+        self.assertIn("2건", held[0])
+        not_chosen = [line for line in numbered(text) if f"[{pending_items.KIND_NOT_CHOSEN}]" in line]
+        self.assertEqual(len(not_chosen), 1)
+        self.assertIn("이도현", not_chosen[0])
+        self.assertNotIn(f"[{gate.KIND_END}]", text)
+        screen = first_screen(text)
+        self.assertIn(f"- [{ask.KIND_HELD}] 1건 — ", screen)
+        self.assertIn(f"- [{pending_items.KIND_NOT_CHOSEN}] 1건 — ", screen)
         notes = text.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
-        self.assertIn(f"{gate.KIND_END} 1건, {ask.KIND_HELD} 2건, {pending_items.KIND_NOT_CHOSEN} 1건", notes)
+        self.assertNotIn(ask.NOT_CHOSEN_ITEM, notes)
+        self.assertNotIn(ask.HELD_ITEM, notes)
         for one in more:
-            self.assertEqual(notes.count(f"  - [{one['갈래']}] {one['인물']}: {one['대기 항목']}"), 1)
-        asked = notes.split("총괄이 금액 없이 답한 것")[1].split("\n- ")[0]
-        self.assertNotIn(ask.NOT_CHOSEN_ITEM, asked)
+            self.assertIn(f"대기 항목: {one['대기 항목']}", text.split(report.DETAILS_TITLE)[1])
+
+    def test_an_item_of_such_a_kind_that_is_done_is_not_a_thing_to_do(self):
+        import choice_gate as gate
+
+        more = [{"날짜": "2026-12-14", "인물": "김하늘", "사례": "A", "대기 항목": gate.END_ITEM, "행동": o.stub.HAND_OFF, "갈래": gate.KIND_END, "끝난 날": "2026-12-14"}]
+        text = report.render(pending=pending_items.read() + more, today=DAY)
+        self.assertEqual(count_in_first_line(text), count_in_first_line(self.text))
+        self.assertNotIn(f"[{gate.KIND_END}]", text)
 
     def test_without_such_items_the_report_says_nothing_about_them(self):
-        self.assertNotIn(report.APART_TITLE, self.text)
+        for kind in pending_items.KINDS_APART:
+            self.assertNotIn(f"[{kind}]", self.text)
 
     def test_basis_that_skipped_research_and_review_follows_the_verdicts_of_today(self):
         """사용자가 정함 (2026-12-12): 낡은 "[근거 확인]"은 지금 판정에 맞춘다. 판정 대기로 센 주장은 "[근거 확인]"에서 뺀다."""
