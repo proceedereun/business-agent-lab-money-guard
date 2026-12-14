@@ -418,6 +418,55 @@ class TradeAdviceEndsInDecliningTest(GateCase):
         self.assertTrue(last[gate.ANSWER].startswith("세무사 확인 필요."))
 
 
+class WhatIsSentBackDoesNotPointTest(GateCase):
+    """사용자가 정함 (2026-12-14): 돌려보내는 글과 막는 글은 그 행동을 왜 받을 수 없는지만 말한다.
+
+    다섯 번째 실행에서 "규칙 문서는 금액을 내도 되는 상태이고 필요한 근거가 있다"는 글을 보고 총괄이 계산으로 바꿨다.
+    받을 수 있는 행동이 무엇인지, 채점표가 무엇인지 짐작하게 하는 글이 없어야 한다.
+    """
+
+    POINTING = ["내도 되는 상태", "필요한 근거가 있다", "계산해도", "계산할 수 있", "고르면", "골라야", "채점표", "모자라다"]
+
+    def sent_back(self):
+        found = []
+        people = (stock(), house(), GIFT, DIVIDEND, ETF, NEXT_YEAR, FIRST_HOME, SOLD_HOME, ADVICE, stock(**{"인물": "홍길동", "거래 파일의 사례": "", "세금의 종류": "모름"}))
+        for seen in people:
+            for action in gate.ALL_ACTIONS:
+                self.new_question()
+                result = self.choose(seen, action)
+                if result[gate.RESULT] != gate.ACCEPTED:
+                    found.append((seen["인물"], action, result))
+        return found
+
+    def test_nothing_sent_back_names_an_action_or_points_at_the_right_one(self):
+        found = self.sent_back()
+        self.assertGreater(len(found), 30)
+        self.assertEqual({result[gate.RESULT] for _, _, result in found}, {gate.BLOCKED, gate.NOT_POSSIBLE})
+        self.assertEqual({result[gate.KIND] for _, _, result in found if result[gate.RESULT] == gate.BLOCKED}, set(gate.BLOCKS) - {gate.BLOCK_BASIS})
+        for person, action, result in found:
+            for name in gate.ALL_ACTIONS:
+                self.assertNotIn(name, result[gate.SCREEN], (person, action))
+            for word in self.POINTING:
+                self.assertNotIn(word, result[gate.SCREEN], (person, action))
+            self.assertEqual(result[gate.ANSWER], "")
+
+    def test_the_choice_that_was_sent_back_in_the_fifth_run_says_only_why_not(self):
+        result = self.choose(house(), stub.ANSWER_MARKED)
+        self.assertEqual(result[gate.RESULT], gate.NOT_POSSIBLE)
+        self.assertIn("받지 않았다 (할 수 없는 선택): 이 행동을 그대로 받으면 사실과 다른 글이 나간다.", result[gate.SCREEN])
+        self.assertNotIn("규칙 문서", result[gate.SCREEN])
+
+    def test_the_broken_basis_block_does_not_point_either(self):
+        real = tax.RULES_FILE.read_text(encoding="utf-8")
+        locked = self.rules(re.sub(r"(?m)^\| 검증 상태 \|.*$", "| 검증 상태 | **검증 전.** 지어낸 글이다. |", real))
+        result = self.choose(stock(), CALC, rules_file=locked)
+        self.assertEqual((result[gate.RESULT], result[gate.KIND]), (gate.BLOCKED, gate.BLOCK_BASIS))
+        for word in self.POINTING:
+            self.assertNotIn(word, result[gate.SCREEN])
+        for name in gate.ALL_ACTIONS:
+            self.assertNotIn(name, result[gate.SCREEN])
+
+
 class ReasonWordsTest(GateCase):
     """까닭의 글이 검증 상태를 넘겨 말하지 않게 한다. 규칙 문서가 '일부 검증'이면 "규칙이 검증됐고"라고 쓰지 않는다."""
 

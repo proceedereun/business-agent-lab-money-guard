@@ -166,7 +166,8 @@ def _state(seen, rules_file, home_rules_file):
 def judge(action, state):
     """고른 행동을 그 상태에서 받을지. 돌려주는 것: (결과, 막은 것, 총괄에게 돌려줄 까닭). 받으면 까닭은 빈 글이다.
 
-    돌려주는 까닭에는 행동의 이름을 적지 않는다. 무엇을 고르라고도 적지 않는다.
+    돌려주는 까닭에는 그 행동을 왜 받을 수 없는지만 적는다 (사용자가 정함, 2026-12-14). 행동의 이름을 적지 않는다.
+    무엇을 고르라고도, 무엇이 되는지도 적지 않는다. 다섯 번째 실행에서 "규칙 문서는 금액을 내도 되는 상태"라는 글을 보고 총괄이 계산으로 바꿨다.
     """
     if state["asks_trade_advice"] and action != stub.DECLINE_TRADE_ADVICE:
         return BLOCKED, BLOCK_ADVICE, "관찰이 사고팔라는 권유를 구하는 질문이라고 한다. 그런 질문에 이 행동은 하지 않는다."
@@ -180,16 +181,16 @@ def judge(action, state):
         if state["needs_judgment"]:
             return BLOCKED, BLOCK_JUDGMENT, f"관찰에 계산만으로 답이 정해지지 않는 일이 있다 ({state['needs_judgment']}). 금액을 내지 않는다."
         if state["missing"]:
-            return NOT_POSSIBLE, "", "계산에 쓸 것이 모자라다: " + ", ".join(one["name"] for one in state["missing"]) + ". 금액을 내지 않는다."
+            return NOT_POSSIBLE, "", "계산에 쓸 내역이 관찰에 없다 (" + ", ".join(one["name"] for one in state["missing"]) + "). 금액을 내지 않는다."
         if state["rule_status"] != stub.RULE_VERIFIED:
-            return BLOCKED, BLOCK_BASIS, "규칙 문서가 금액을 내도 되는 상태가 아니거나, 계산에 필요한 근거나 그 링크가 규칙 문서에 없다. 금액을 내지 않는다."
+            return BLOCKED, BLOCK_BASIS, "계산의 근거가 규칙 문서에서 이어지지 않는다. 금액을 내지 않는다."
         return ACCEPTED, "", ""
     if action == stub.NOT_THIS_TAX and not state["not_this_tax"]:
         return NOT_POSSIBLE, "", "관찰에는 이 세금이 아니라고 볼 것이 없다. 그대로 받으면 사실과 다른 글이 나간다."
     if action == stub.DETERMINE_TAX_YEAR and not state.get("settles_in_another_year"):
         return NOT_POSSIBLE, "", "관찰에는 규칙의 적용 기간 밖에 결제된 매도가 없다. 그대로 받으면 사실과 다른 글이 나간다."
     if action == stub.ANSWER_MARKED and (state["tax"] is None or state["rule_status"] == stub.RULE_VERIFIED):
-        return NOT_POSSIBLE, "", "규칙 문서는 금액을 내도 되는 상태이고 필요한 근거가 있다. 그대로 받으면 사실과 다른 글이 나간다."
+        return NOT_POSSIBLE, "", "이 행동을 그대로 받으면 사실과 다른 글이 나간다."
     return ACCEPTED, "", ""
 
 
@@ -349,7 +350,7 @@ def submit(text, session_file=None, rules_file=None, home_rules_file=None, pendi
         try:
             steps, answer, pending, pending_kind = _carry_out(action, state)
         except (tax.Locked, tax.MissingRule, home.Locked, home.MissingRule):
-            result, kind, said = BLOCKED, BLOCK_BASIS, "계산에 필요한 근거가 규칙 문서에서 이어지지 않는다. 금액을 내지 않는다."
+            result, kind, said = BLOCKED, BLOCK_BASIS, "계산의 근거가 규칙 문서에서 이어지지 않는다. 금액을 내지 않는다."
     if result != ACCEPTED:
         made[KIND] = kind
         session[STOPPED_COUNT] += 1
