@@ -125,7 +125,8 @@ class ExpectedActionsTest(unittest.TestCase):
                 others = [one for one in "LMN" if one != case]
                 for other in others:
                     self.assertNotIn(f"사례 {other} (", answer)
-        self.assertIn(f"표시: {home.LATE_MARK}", o.decide(OBSERVED["L"])["답"])
+        for case in "LMN":  # 2026-12-14부터 이 표시가 붙은 사례가 없다 (규칙 문서의 「2026-12-13에 더한 확인」). 표시가 붙는 경우는 tests/test_home_acquisition_tax.py 가 지어낸 규칙 문서로 본다
+            self.assertNotIn(home.LATE_MARK, o.decide(OBSERVED[case])["답"])
 
     def test_cases_o_and_p_are_handed_to_a_tax_accountant_without_an_amount(self):
         for case, word in [("O", "생애 처음"), ("P", "다주택")]:
