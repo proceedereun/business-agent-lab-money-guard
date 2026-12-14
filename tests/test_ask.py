@@ -89,6 +89,34 @@ class GuardTest(unittest.TestCase):
         command = next(line for line in text.splitlines() if line.startswith("python3 scripts/orchestrator.py"))
         self.assertEqual(self.guard(command).returncode, 0)
 
+    def test_nothing_in_front_of_the_command_gets_through_the_guard(self):
+        """2026-12-14에 알아본 것: 다섯 번째 실행에서 총괄이 명령 앞에 "cd <저장소의 폴더> &&"를 붙인 다섯 번은
+        문지기가 통과시킨 것이 아니다. Claude Code가 지금 폴더로 가는 cd 를 떼어 낸 뒤의 명령을 문지기에 넘겼다
+        (실행 기록에 모델이 보낸 글과 문지기가 본 글이 따로 남아 있다). 문지기 자신은 앞에 무엇이 붙어도 막는다.
+        """
+        root = str(ROOT)
+        in_front = [
+            f"cd {root} && ",  # 저장소의 맨 위 폴더로 가는 cd: 문지기까지 오면 막는다
+            f"cd '{root}' && ",
+            "cd . && ",
+            "cd /tmp && ",  # 저장소가 아닌 폴더로 가는 cd
+            "cd .. && ",
+            "cd wiki/rules && ",
+            f"cd {root}; ",
+            "ls && ",  # cd 말고 다른 명령
+            "true; ",
+            "env X=1 ",
+            "X=1 ",
+            f"cd {root} && cd /tmp && ",  # 둘 이상 이어 붙인 것
+            f"cd {root} && ls && ",
+            f"cd {root} && cd {root} && ",
+        ]
+        for start in in_front:
+            with self.subTest(start=start):
+                done = self.guard(start + self.GOOD)
+                self.assertEqual(done.returncode, 2)
+                self.assertIn("돌리지 않았다", done.stderr)
+
     def test_any_other_command_is_stopped(self):
         others = [
             'grep -n "남궁석" wiki/sample-person/overseas-stock-trades.md',
