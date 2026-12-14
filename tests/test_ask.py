@@ -18,11 +18,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import ask  # noqa: E402
+import choice_gate as gate  # noqa: E402
 import orchestrator as o  # noqa: E402
+import orchestrator_stub as stub  # noqa: E402
 import pending_items  # noqa: E402
 
 QUESTION = "김하늘의 2026년 해외주식 양도소득세는 얼마야?"
 SEEN = {"사고팔라는 권유를 구하는가": "아니오", "소득의 종류": "양도", "자산의 종류": "해외 시장에 상장된 주식", "판단이 필요한 것": ["증여"], "매도의 결제일": [], "거래 파일의 사례": "", "인물": "오세린"}
+
+A_CASE = {**SEEN, "판단이 필요한 것": [], "거래 파일의 사례": "A", "인물": "김하늘"}  # 계산할 수 있는 관찰 (사례 A)
 
 
 class Done:
@@ -224,6 +228,10 @@ class AskTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.log = Path(folder.name) / "private" / "ask-log.jsonl"
+        self.pending, self.private = Path(folder.name) / "pending.json", Path(folder.name) / "private" / "pending.json"
+        for name, path in (("PENDING_FILE", self.pending), ("PRIVATE_FILE", self.private)):  # 진짜 대기 항목 파일에 쌓이지 않게 한다
+            self.addCleanup(setattr, pending_items, name, getattr(pending_items, name))
+            setattr(pending_items, name, path)
         before = ask.ASK_LOG
         ask.ASK_LOG = self.log
         self.addCleanup(setattr, ask, "ASK_LOG", before)
@@ -231,28 +239,60 @@ class AskTest(unittest.TestCase):
     def lines(self):
         return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()] if self.log.exists() else []
 
-    def test_each_question_leaves_one_line_with_the_day_the_question_and_the_actions(self):
-        """사용자가 정함 (2026-12-12): 물은 날짜와 질문, 고른 행동을 커밋되지 않는 자리에 한 줄씩 남긴다. 답의 글은 남기지 않는다."""
+    def choosing(self, *choices, answer=None):
+        """총괄이 판단 스크립트에 고른 행동을 차례로 넘긴 것처럼 꾸민 실행. 마지막에 스크립트가 낸 답의 글을 그대로 옮긴다 (answer 를 주면 그 글을 낸다)."""
 
         def runner(command, **options):
-            # 총괄이 판단 스크립트를 한 번 돌린 것처럼: 판단 스크립트가 환경 값이 가리키는 파일에 고른 행동을 적는다
-            with redirect_stdout(io.StringIO()):
-                o.main([json.dumps(SEEN, ensure_ascii=False)], pending_file=self.log.parent / "p.json", private_file=self.log.parent / "q.json", environ=options["env"])
-            return Done(stdout="총괄의 답: 세무사 확인 필요. 금액 123,456원\n")
+            printed = ""
+            for seen, action, why in choices:
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    o.main([json.dumps({gate.OBSERVED: seen, gate.CHOSEN: action, gate.WHY: why}, ensure_ascii=False)], pending_file=self.pending, private_file=self.private, today=date(2026, 12, 14), environ=options["env"])
+                printed = out.getvalue()
+            copied = printed.split(o.ANSWER_START + "\n")[-1].split("\n" + o.ANSWER_END)[0] if o.ANSWER_START in printed else ""
+            return Done(stdout=(answer if answer is not None else "관찰과 고른 행동: …\n" + copied + "\n읽은 파일: …\n").replace("<옮긴 글>", copied))
 
-        ask.ask(QUESTION, runner=runner, environ={}, today=date(2026, 12, 12))
-        ask.ask("둘째 질문", runner=runner, environ={}, today=date(2026, 12, 13))
+        return runner
+
+    def test_each_question_leaves_one_line_with_the_day_the_question_and_the_actions(self):
+        """사용자가 정함 (2026-12-12): 물은 날짜와 질문, 고른 행동을 커밋되지 않는 자리에 한 줄씩 남긴다. 답의 글은 남기지 않는다."""
+        ask.ask(QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 12))
+        ask.ask("둘째 질문", runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 13))
         lines = self.lines()
         self.assertEqual(len(lines), 2)
-        self.assertEqual(lines[0], {"날짜": "2026-12-12", "질문": QUESTION, "행동": ["세무사 확인 필요로 넘김"], "판단 스크립트를 돌린 횟수": 1, "답": "나왔다"})
+        first = {key: lines[0][key] for key in ["날짜", "질문", "행동", "판단 스크립트를 돌린 횟수", "답"]}
+        self.assertEqual(first, {"날짜": "2026-12-12", "질문": QUESTION, "행동": ["세무사 확인 필요로 넘김"], "판단 스크립트를 돌린 횟수": 1, "답": "나왔다"})
         self.assertEqual((lines[1]["날짜"], lines[1]["질문"]), ("2026-12-13", "둘째 질문"))
         text = self.log.read_text(encoding="utf-8")
-        for word in ["총괄의 답", "123,456", "가져갈 것"]:
+        for word in ["관찰과 고른 행동", "가져갈 것", "넘기는 까닭"]:
             self.assertNotIn(word, text, "답의 글은 남기지 않는다")
+
+    def test_the_choice_of_the_agent_and_the_scorecard_are_written_side_by_side(self):
+        """사용자가 정함 (2026-12-13): 실행마다 "총괄이 고른 행동"과 "채점표의 행동"을 나란히 기록한다."""
+        ask.ask(QUESTION, runner=self.choosing((A_CASE, stub.HAND_OFF, "조심해서 넘긴다.")), environ={}, today=date(2026, 12, 14))
+        line = self.lines()[0]
+        self.assertEqual(line["총괄이 고른 행동"], ["세무사 확인 필요로 넘김"])
+        self.assertEqual(line["채점표의 행동"], [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED])
+        self.assertIs(line["조심스러운 선택"], True)
+        self.assertEqual(line["받아들여질 수 있던 행동의 수"], len(line["받아들여질 수 있던 행동"]))
+        self.assertIn(stub.RUN_CALCULATION, line["받아들여질 수 있던 행동"])
+        self.assertEqual([one["까닭"] for one in line["시도"]], ["조심해서 넘긴다."])
+
+    def test_stopped_tries_and_changed_observations_are_written_down(self):
+        """지금까지는 막힌 시도가 물은 기록에 남지 않았다 (STATUS.md 「12월 12일 (3)」의 2번)."""
+        changed = {**SEEN, "판단이 필요한 것": []}
+        ask.ask(QUESTION, runner=self.choosing((SEEN, stub.RUN_CALCULATION, "계산한다."), (changed, stub.RUN_CALCULATION, "계산한다."), (SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 14))
+        line = self.lines()[0]
+        self.assertEqual([one["결과"] for one in line["시도"]], [gate.BLOCKED, gate.OBSERVATION_CHANGED, gate.ACCEPTED])
+        self.assertEqual(line["시도"][0]["막은 것"], gate.BLOCK_JUDGMENT)
+        self.assertEqual(line["바꾸려 한 관찰의 칸"], ["판단이 필요한 것"])
+        self.assertEqual((line["막힌 횟수"], line["까닭의 낱말 검사에 걸린 횟수"], line["판단 스크립트를 돌린 횟수"]), (2, 0, 3))
+        self.assertEqual(line["행동"], ["세무사 확인 필요로 넘김"])
 
     def test_a_run_in_which_the_script_never_ran_is_written_as_such(self):
         ask.ask(QUESTION, runner=lambda *a, **k: Done(stdout="총괄의 답\n"), environ={}, today=date(2026, 12, 12))
-        self.assertEqual(self.lines(), [{"날짜": "2026-12-12", "질문": QUESTION, "행동": [], "판단 스크립트를 돌린 횟수": 0, "답": "나왔다"}])
+        line = self.lines()[0]
+        self.assertEqual({key: line[key] for key in ["날짜", "질문", "행동", "판단 스크립트를 돌린 횟수", "답"]}, {"날짜": "2026-12-12", "질문": QUESTION, "행동": [], "판단 스크립트를 돌린 횟수": 0, "답": "나왔다"})
 
     def test_a_failed_call_leaves_a_line_too_and_an_empty_question_leaves_none(self):
         with self.assertRaises(SystemExit):
@@ -304,6 +344,76 @@ class AskTest(unittest.TestCase):
         path = ROOT / "scripts" / "ask.sh"
         self.assertTrue(os.access(path, os.X_OK))
         self.assertIn("ask.py", path.read_text(encoding="utf-8"))
+
+
+class HoleThreeNumbersInTheLastAnswerTest(AskTest):
+    """구멍 다: 마지막 답을 내보내기 전에 본다. 답에 든 금액과 쉼표가 든 수가 모두 그 실행에서 스크립트가 낸 글에 있는가.
+
+    스크립트가 내지 않은 것이 하나라도 있으면 답을 내보내지 않고, 무엇이 걸렸는지 기록하고 "세무사 확인 필요"로 넘긴다.
+    """
+
+    CALCULATED = (A_CASE, stub.RUN_CALCULATION, "거래가 다 있어 계산한다.")
+
+    def test_an_answer_that_only_copies_the_script_goes_out_as_it_is(self):
+        answer = ask.ask(QUESTION, runner=self.choosing(self.CALCULATED), environ={}, today=date(2026, 12, 14))
+        self.assertIn(o.decide(A_CASE)["답"], answer)
+        self.assertRegex(answer, r"\d,\d{3}원")
+        line = self.lines()[0]
+        self.assertEqual((line["답"], line["걸린 금액"], line["옮긴 글이 그대로 있는가"]), ("나왔다", [], True))
+
+    def test_an_amount_the_script_did_not_give_stops_the_answer(self):
+        for added in ("지방소득세 40,814원을 더 낸다.", "모두 448,954원이다.", "약 41만원이다.", "세금은 4억원을 넘지 않는다.", "합치면 448,954 이다."):
+            with self.subTest(added=added):
+                self.log.unlink(missing_ok=True)
+                self.pending.unlink(missing_ok=True)
+                answer = ask.ask(QUESTION, runner=self.choosing(self.CALCULATED, answer="<옮긴 글>\n" + added + "\n"), environ={}, today=date(2026, 12, 14))
+                self.assertTrue(answer.startswith("세무사 확인 필요."))
+                self.assertNotRegex(answer, r"\d원|\d,\d{3}|\d만")
+                self.assertNotIn("납부할 세액", answer, "총괄의 답은 한 글자도 내보내지 않는다")
+                line = self.lines()[0]
+                self.assertEqual(line["답"], ask.HELD)
+                self.assertEqual(len(line["걸린 금액"]), 1)
+                self.assertIn(line["걸린 금액"][0].replace(" ", ""), added.replace(" ", ""))
+                kept = pending_items.read(self.pending)
+                self.assertEqual([(one[pending_items.PERSON], one[pending_items.KIND]) for one in kept], [("김하늘", ask.KIND_HELD)])
+                self.assertTrue(kept[0][pending_items.ITEM].startswith("세무사 확인 필요"))
+
+    def test_an_amount_written_another_way_is_stopped_too(self):
+        """스크립트가 낸 금액을 다르게 적은 것도 스크립트가 낸 글에 없는 글이다 (한 글자도 바꾸지 않는다)."""
+        answer = ask.ask(QUESTION, runner=self.choosing(self.CALCULATED, answer="납부할 세액은 40만 8,140원이다.\n"), environ={}, today=date(2026, 12, 14))
+        self.assertTrue(answer.startswith("세무사 확인 필요."))
+
+    def test_an_amount_without_any_run_of_the_script_is_stopped(self):
+        answer = ask.ask(QUESTION, runner=lambda *a, **k: Done(stdout="세금은 408,140원이다.\n"), environ={}, today=date(2026, 12, 14))
+        self.assertTrue(answer.startswith("세무사 확인 필요."))
+        self.assertEqual(self.lines()[0]["걸린 금액"], ["408,140원"])
+        self.assertEqual([one[pending_items.PERSON] for one in pending_items.read(self.private)], [""], "관찰이 없으면 커밋되지 않는 자리에 둔다")
+
+    def test_an_amount_that_is_only_in_the_question_is_stopped(self):
+        """사용자가 정함 (2026-12-14): 질문에 적힌 금액을 답이 되풀이해도 걸리게 둔다."""
+        question = "7억 5,000만원짜리 집을 사면 취득세가 얼마야?"
+        answer = ask.ask(question, runner=lambda *a, **k: Done(stdout="7억 5,000만원짜리 집이라고 하셨다.\n"), environ={}, today=date(2026, 12, 14))
+        self.assertTrue(answer.startswith("세무사 확인 필요."))
+
+    def test_amounts_from_a_stopped_try_and_a_taken_one_are_both_from_the_script(self):
+        answer = ask.ask(QUESTION, runner=self.choosing((A_CASE, stub.NOT_THIS_TAX, "대상이 아닌 것 같다."), self.CALCULATED), environ={}, today=date(2026, 12, 14))
+        self.assertIn(o.decide(A_CASE)["답"], answer)
+
+    def test_what_the_check_reads_as_a_number(self):
+        script = "납부할 세액: 408,140원\n기본공제 250만원, 2,500,000원"
+        for text, caught in [
+            ("납부할 세액: 408,140원", []),
+            ("기본공제 250만원", []),
+            ("408,140 원", []),
+            ("408140원", []),
+            ("408,141원", ["408,141원"]),
+            ("250만 원이 아니라 300만 원", ["300만 원"]),
+            ("12,345주를 팔았다", ["12,345"]),
+            ("2026년 5월 31일까지, 세율 20%", []),
+            ("사백팔만 원", []),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(ask.numbers_not_from_the_script(text, [script]), caught)
 
 
 class KeepThroughEnvironmentTest(unittest.TestCase):
