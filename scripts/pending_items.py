@@ -26,6 +26,9 @@ PENDING_FILE = ROOT / "wiki" / "reports" / "orchestrator-pending.json"
 PRIVATE_FILE = ROOT / "private" / "orchestrator-pending.json"
 NOTE = "총괄의 판단 스크립트(scripts/orchestrator.py)가 낸 주간 보고서 대기 항목이 쌓이는 파일이다. 쌓으라는 옵션(--keep-pending)을 줄 때만 스크립트가 쓴다. 손으로 고치지 않는다. 가상 인물의 것만 있다."
 DAY, PERSON, CASE, ITEM, ACTION = "날짜", "인물", "사례", "대기 항목", "행동"
+# 대기 항목의 갈래 (2026-12-14). 총괄이 고른 행동을 받는 스크립트(choice_gate.py)와 묻는 명령(ask.py)이 적는다.
+# 넘겨야 해서 넘긴 것, 조심스러운 선택, 다시 고르는 횟수의 끝, 금액 검사에 걸린 것을 이 칸으로 가른다. 그 전에 쌓인 항목에는 이 칸이 없다.
+KIND = "갈래"
 DONE_DAY = "끝난 날"  # 이 칸이 있으면 끝난 항목이다
 USAGE = "쓰는 법: python3 scripts/pending_items.py [done <인물> [항목 글의 일부] [YYYY-MM-DD]]"
 
@@ -43,12 +46,12 @@ def _write(kept, path):
 
 
 
-def record(items, person, case, action, day, path=None):
-    """대기 항목들을 파일에 더한다. 이미 있는 (인물, 항목)은 다시 적지 않는다. 더한 개수를 돌려준다."""
+def record(items, person, case, action, day, path=None, kind=None):
+    """대기 항목들을 파일에 더한다. 이미 있는 (인물, 항목)은 다시 적지 않는다. 더한 개수를 돌려준다. kind 를 주면 갈래 칸에 적는다."""
     path = Path(path or PENDING_FILE)
     kept = read(path)
     known = {(one[PERSON], one[ITEM]) for one in kept}
-    new = [{DAY: day.isoformat(), PERSON: person, CASE: case, ITEM: item, ACTION: action} for item in items if (person, item) not in known]
+    new = [{DAY: day.isoformat(), PERSON: person, CASE: case, ITEM: item, ACTION: action, **({KIND: kind} if kind else {})} for item in items if (person, item) not in known]
     if new:
         _write(kept + new, path)
     return len(new)
