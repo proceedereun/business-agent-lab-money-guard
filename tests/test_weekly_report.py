@@ -366,8 +366,14 @@ class WeeklyReportTest(unittest.TestCase):
     def test_the_table_of_marks_has_the_home_tax_marks_and_the_late_version_mark(self):
         """사용자가 정함 (2026-12-12): 취득세의 표시와 "취득일보다 뒤에 시행된 판으로 확인함"도 그 표에 넣는다."""
         table = marks_table(self.text)
-        self.assertEqual(table[home.LATE_MARK], late_claims())
-        self.assertEqual(late_claims(), ["C38"])  # C39의 표시는 2026-12-13에 풀렸다 (규칙 문서의 「2026-12-13에 더한 확인」)
+        # C39의 표시는 2026-12-13에, C38의 표시는 2026-12-14에 풀렸다 (규칙 문서의 「2026-12-13에 더한 확인」). 지금은 이 표시가 붙은 주장이 없다.
+        self.assertEqual(late_claims(), [])
+        self.assertNotIn(home.LATE_MARK, table)
+        self.assertNotIn(home.LATE_MARK, self.text)
+        # 표시가 붙은 주장이 생기면 표의 한 줄로 든다 (지어낸 경우: C38, 사례 L).
+        made_up = report.render(today=DAY, home_facts={**report.read_home(), report.LATE: {"C38": ["L"]}})
+        self.assertEqual(marks_table(made_up)[home.LATE_MARK], ["C38"])
+        self.assertEqual(count_in_first_line(made_up), count_in_first_line(self.text))
         home_passed = [row["번호"] for row in rows() if row["세금"] == taxes.HOME.name and row["최종 판정"] == verdicts.PASS and "다시 확인할 항목" in row["표시"]]
         self.assertTrue(home_passed)
         in_table = {number for numbers in table.values() for number in numbers}
