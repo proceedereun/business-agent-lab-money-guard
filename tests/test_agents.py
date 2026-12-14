@@ -92,12 +92,15 @@ class OrchestratorAgentTest(unittest.TestCase):
         tools = [tool.strip() for tool in self.fields["tools"].split(",")]
         self.assertEqual(tools, ["Read", "Bash"])
 
-    def test_the_agent_chooses_the_action_and_the_script_only_stops_it(self):
-        """사용자가 정함 (2026-12-13): 총괄이 관찰을 보고 다음 행동을 스스로 고른다. 스크립트는 고르지 않고 막기만 한다."""
-        for words in ["python3 scripts/orchestrator.py", "행동은 네가 고른다", "스크립트는 고르지 않는다", "막기만 한다"]:
+    def test_the_agent_chooses_the_action_and_the_script_does_not_choose(self):
+        """사용자가 정함 (2026-12-13): 총괄이 관찰을 보고 다음 행동을 스스로 고른다. 스크립트는 고르지 않는다.
+
+        2026-12-14: "막기만 한다"는 글은 사실과 달라 뺐다. 스크립트는 받을지 막을지를 정하고, 받은 행동을 실행해 답의 글을 만든다.
+        """
+        for words in ["python3 scripts/orchestrator.py", "행동은 네가 고른다", "스크립트는 고르지 않는다", "받을지 막을지를 정하고, 받은 행동을 실행해 답의 글을 만든다"]:
             with self.subTest(words=words):
                 self.assertIn(words, self.body)
-        for words in ["행동은 스크립트가 고른다", "네가 고르지 않는다", "스크립트가 고른 행동"]:
+        for words in ["행동은 스크립트가 고른다", "네가 고르지 않는다", "스크립트가 고른 행동", "막기만 한다"]:
             with self.subTest(words=words):
                 self.assertNotIn(words, self.body)
 
@@ -141,7 +144,7 @@ class OrchestratorAgentTest(unittest.TestCase):
         self.assertNotIn("위의 넷", self.body, "바로 위의 목록은 여섯 줄이다")
         self.assertIn("스크립트가 막는 것은 넷이다:", self.body)
         self.assertNotIn("몇 번 막혔는지도 적는다. 이 줄에 금액이나 수를 적지 않는다", self.body)
-        self.assertIn("막힌 적이 있으면 막힌 횟수도 적는다. 이 줄에 적는 수는 그 횟수 하나뿐이다. 금액이나 그 밖의 수는 적지 않는다.", self.body)
+        # 둘째 자리(답의 앞줄에 적는 수)는 2026-12-14에 없어졌다. 앞줄은 묻는 명령이 상태 파일에서 꺼내 만든다
 
     def test_both_rule_documents_are_named_and_read_before_choosing(self):
         """사용자가 정함 (2026-12-14): 다섯 번째 실행에서 총괄이 취득세의 규칙 문서를 열지 않고 골랐고, 폴더를 열어 보려 했다."""
@@ -184,10 +187,22 @@ class OrchestratorAgentTest(unittest.TestCase):
         may = self.body.split("## 읽으면 안 되는 것")[0]
         self.assertIn(f"`wiki/sample-person/{sample_person.HOME_FILE}`", may)
 
-    def test_numbers_are_copied_not_computed(self):
-        for words in ["암산하지 않는다", "그대로 옮긴다", self.o.ANSWER_START, self.o.ANSWER_END]:
+    def test_the_answer_is_sent_out_by_the_script_and_not_written_by_the_agent(self):
+        """사용자가 정함 (2026-12-14): 답의 글은 스크립트가 내보낸다. 총괄이 할 일은 읽고, 관찰을 뽑고, 행동과 까닭을 골라 넘기는 데까지다."""
+        for words in ["답의 글은 스크립트가 사용자에게 내보낸다", "네가 마지막에 쓰는 글은 사용자에게 한 글자도 나가지 않는다", "스크립트의 글을 옮겨 적지 않는다", "암산하지 않는다", "## 3. 끝내기"]:
             with self.subTest(words=words):
                 self.assertIn(words, self.body)
+        for words in ["답에 그대로 옮긴다", "## 3. 답 쓰기", "그 글을 옮긴다", "사용자의 창구다", self.o.ANSWER_START, self.o.ANSWER_END, "그 답은 사용자에게 나가지 않는다"]:
+            with self.subTest(words=words):
+                self.assertNotIn(words, self.body)
+        self.assertNotIn("옮긴다", self.fields["description"])
+
+    def test_text_fields_carry_no_numbers(self):
+        """사용자가 정함 (2026-12-14): 관찰의 글 칸에 숫자가 있으면 스크립트가 받지 않는다. 정의 파일도 그렇게 말한다."""
+        watching = self.body.split("## 1. 관찰 뽑기")[1].split("\n## ")[0]
+        self.assertIn("숫자를 적지 않는다", watching)
+        for field in [self.o.JUDGMENT, self.o.PERSON, self.o.CASE, self.o.HOME_CASE]:
+            self.assertIn(f'"{field}"', watching.split("숫자를 적지 않는다")[0].splitlines()[-1])
 
     def test_says_what_it_may_and_may_not_read(self):
         may, may_not = self.body.split("## 읽으면 안 되는 것")
