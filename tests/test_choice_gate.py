@@ -1,6 +1,7 @@
 """총괄이 고른 행동을 스크립트가 받을지 막을지 본다 (사용자가 정함, 2026-12-13과 2026-12-14).
 
-고르는 것은 총괄(모델)이고, 스크립트(scripts/choice_gate.py)는 고르지 않고 막기만 한다.
+고르는 것은 총괄(모델)이고, 스크립트(scripts/choice_gate.py)는 고르지 않는다. 받을지 막을지를 정하고, 받은 행동을 실행해 답의 글을 낸다.
+채점표를 적을 때는 예전의 고르는 함수(orchestrator.decide)가 안에서 돌고 그 안에서 계산 함수도 돈다. 그 결과는 총괄에게 보이지 않고 답에 쓰이지 않는다.
 이 테스트는 모델을 부르지 않는다. 총괄이 고른 것처럼 꾸민 입력을 스크립트에 넣어서 본다.
 
 막는 넷:
@@ -547,6 +548,29 @@ class WhatIsSentBackDoesNotPointTest(GateCase):
             self.assertNotIn(word, result[gate.SCREEN])
         for name in gate.ALL_ACTIONS:
             self.assertNotIn(name, result[gate.SCREEN])
+
+
+class WhatTheScriptIsSaidToDoTest(unittest.TestCase):
+    """사용자가 정함 (2026-12-14): "스크립트는 막기만 한다"는 글은 사실과 다르다. 사실대로 적는다. 코드의 구조는 바꾸지 않는다."""
+
+    def test_the_header_does_not_say_the_script_only_stops(self):
+        for text in (gate.__doc__, (ROOT / "scripts" / "ask.py").read_text(encoding="utf-8")):
+            self.assertNotIn("막기만 한다", text)
+        for words in ["받은 행동을 실행해 답의 글을 낸다", "orchestrator.decide", "그 안에서 계산 함수도 돈다", "총괄에게 보이지 않고 답에 쓰이지 않는다"]:
+            self.assertIn(words, gate.__doc__)
+
+    def test_the_scorecard_really_runs_the_old_choosing_function_and_its_result_is_not_shown(self):
+        """글이 사실인지 본다: 채점표를 적을 때 decide 가 돌고, 그 글(금액)은 넘기는 답과 화면에 없다."""
+        with tempfile.TemporaryDirectory() as folder:
+            calls, real = [], o.decide
+            o.decide = lambda *a, **k: calls.append(1) or real(*a, **k)
+            try:
+                result = gate.submit(json.dumps({gate.OBSERVED: stock(), gate.CHOSEN: stub.HAND_OFF, gate.WHY: "조심스럽게 넘긴다."}, ensure_ascii=False), Path(folder) / "s.json", keep=False)
+            finally:
+                o.decide = real
+            self.assertEqual(calls, [1])
+            self.assertEqual(gate.read_session(Path(folder) / "s.json")[gate.SCORECARD], [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED])
+            self.assertNotRegex(result[gate.ANSWER] + result[gate.SCREEN], AMOUNT)
 
 
 class NothingTheAgentWroteComesBackTest(GateCase):
