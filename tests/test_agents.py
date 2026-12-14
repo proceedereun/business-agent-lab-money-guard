@@ -136,6 +136,13 @@ class OrchestratorAgentTest(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, self.body)
 
+    def test_two_places_that_read_crooked_are_straightened(self):
+        """사용자가 정함 (2026-12-14): 어긋난 글 두 곳을 다듬는다. 뜻은 바꾸지 않는다."""
+        self.assertNotIn("위의 넷", self.body, "바로 위의 목록은 여섯 줄이다")
+        self.assertIn("스크립트가 막는 것은 넷이다:", self.body)
+        self.assertNotIn("몇 번 막혔는지도 적는다. 이 줄에 금액이나 수를 적지 않는다", self.body)
+        self.assertIn("막힌 적이 있으면 막힌 횟수도 적는다. 이 줄에 적는 수는 그 횟수 하나뿐이다. 금액이나 그 밖의 수는 적지 않는다.", self.body)
+
     def test_observation_fields_and_values_are_the_ones_the_script_reads(self):
         for field in self.o.FIELDS:
             with self.subTest(field=field):
