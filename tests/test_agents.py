@@ -79,7 +79,7 @@ class ResearcherAgentTest(unittest.TestCase):
 
 
 class OrchestratorAgentTest(unittest.TestCase):
-    """총괄 에이전트: 관찰을 뽑고, 스크립트가 고른 행동을 받고, 스크립트가 낸 글을 답에 옮긴다."""
+    """총괄 에이전트: 관찰을 뽑고, 다음 행동을 스스로 고르고, 스크립트가 낸 글을 답에 옮긴다."""
 
     def setUp(self):
         import orchestrator
@@ -92,8 +92,47 @@ class OrchestratorAgentTest(unittest.TestCase):
         tools = [tool.strip() for tool in self.fields["tools"].split(",")]
         self.assertEqual(tools, ["Read", "Bash"])
 
-    def test_script_chooses_the_action_not_the_agent(self):
-        for words in ["python3 scripts/orchestrator.py", "행동은 스크립트가 고른다", "네가 고르지 않는다"]:
+    def test_the_agent_chooses_the_action_and_the_script_only_stops_it(self):
+        """사용자가 정함 (2026-12-13): 총괄이 관찰을 보고 다음 행동을 스스로 고른다. 스크립트는 고르지 않고 막기만 한다."""
+        for words in ["python3 scripts/orchestrator.py", "행동은 네가 고른다", "스크립트는 고르지 않는다", "막기만 한다"]:
+            with self.subTest(words=words):
+                self.assertIn(words, self.body)
+        for words in ["행동은 스크립트가 고른다", "네가 고르지 않는다", "스크립트가 고른 행동"]:
+            with self.subTest(words=words):
+                self.assertNotIn(words, self.body)
+
+    def test_the_four_things_the_script_stops_are_said(self):
+        import choice_gate as gate
+
+        for kind in gate.BLOCKS:
+            with self.subTest(kind=kind):
+                self.assertIn(kind, self.body)
+
+    def test_the_actions_to_choose_from_are_the_ones_the_script_takes(self):
+        import choice_gate as gate
+
+        section = self.body.split("## 2. 행동 고르기")[1].split("\n## ")[0]
+        listed = [line.split("`")[1] for line in section.splitlines() if line.startswith("- `") and " — " in line]
+        self.assertEqual(listed, gate.CHOICES)
+
+    def test_what_is_handed_to_the_script_is_the_observation_the_choice_and_the_reason(self):
+        import json
+        import re
+
+        import ask_guard
+        import choice_gate as gate
+
+        line = re.search(r"^python3 scripts/orchestrator\.py '(.+)'$", self.body, flags=re.MULTILINE)
+        self.assertTrue(ask_guard.allowed(line.group(0)), "정의 파일의 명령은 지금 문지기를 고치지 않고 지나간다")
+        example = json.loads(line.group(1))
+        self.assertEqual(list(example), [gate.OBSERVED, gate.CHOSEN, gate.WHY])
+        self.assertEqual(list(example[gate.OBSERVED]), self.o.FIELDS)
+        self.assertEqual(example[gate.CHOSEN], "<네가 고른 행동>", "예시가 어느 행동을 고르라고 이끌지 않는다")
+        for name in (gate.OBSERVED, gate.CHOSEN, gate.WHY):
+            self.assertIn(f'"{name}"', self.body)
+
+    def test_says_what_may_be_chosen_again_and_what_may_not(self):
+        for words in ["관찰은 바꾸지 않는다", "다시 고를 수 있는 것은 행동과 까닭뿐이다", "다시 고를 수 있는 횟수", "세무사 확인 필요", "검증 상태를 넘겨 말하지 않는다", "기록만 했고 아직 돌리지 않았다"]:
             with self.subTest(words=words):
                 self.assertIn(words, self.body)
 
@@ -119,7 +158,7 @@ class OrchestratorAgentTest(unittest.TestCase):
         table = [line for line in self.body.splitlines() if line.startswith('| "')]
         self.assertEqual([line.split('"')[1] for line in table], self.o.FIELDS)
         command = re.search(r"^python3 scripts/orchestrator\.py '(.+)'$", self.body, flags=re.MULTILINE).group(1)
-        example = json.loads(command)
+        example = json.loads(command)["관찰"]
         self.assertEqual(list(example), self.o.FIELDS)
         self.o.check_observations(example)
 
@@ -161,9 +200,15 @@ class OrchestratorAgentTest(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertNotIn(word, self.body)
         self.assertEqual(re.findall(r"사례 [A-Q]\b", self.body), [])
-        for words in ["세무사 확인 필요로 넘", "대상이 아니라고 답", "450,000,000", "한 채 더"]:  # 어떤 관찰에 어떤 행동이 나와야 하는지를 적지 않는다
+        # 어떤 관찰에 어떤 행동이 나와야 하는지를 적지 않는다. 행동의 이름은 고를 목록의 그 줄에만 있다
+        outside_the_list = "\n".join(line for line in self.body.splitlines() if not (line.startswith("- `") and " — " in line))
+        for words in ["세무사 확인 필요로 넘", "대상이 아니라고 답", "450,000,000", "한 채 더", "이면 이 행동", "이런 관찰이면"]:
             with self.subTest(words=words):
-                self.assertNotIn(words, self.body)
+                self.assertNotIn(words, outside_the_list)
+        for line in self.body.splitlines():
+            if line.startswith("- `") and " — " in line:
+                for word in [*self.o.HAND_OFF_NOTES, self.o.FIRST_HOME, self.o.MORE_HOMES, "배당", "ETF"]:
+                    self.assertNotIn(word, line, "행동의 줄에 어떤 관찰에서 고르는지를 적지 않는다")
         self.assertEqual(re.findall(r"C\d\d", self.body), [])
 
     def test_notes_after_the_answer_are_two_lines_at_most(self):
