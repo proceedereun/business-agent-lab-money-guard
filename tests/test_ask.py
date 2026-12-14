@@ -338,7 +338,8 @@ class AskTest(unittest.TestCase):
         self.assertIn('ROOT / "private" / "ask-log.jsonl"', source)
         self.assertEqual(real.parent.name, "private")
 
-    def test_prints_what_claude_code_printed(self):
+    def test_prints_the_text_of_the_script_and_not_what_claude_code_printed(self):
+        """사용자가 정함 (2026-12-14): 나가는 글은 앞줄, 스크립트가 상태 파일에 적어 둔 답의 글, 대기 항목의 줄이다. 총괄의 마지막 글은 한 글자도 나가지 않는다."""
         calls = []
 
         inner = self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다."), answer="총괄의 답\n")
@@ -347,7 +348,15 @@ class AskTest(unittest.TestCase):
             calls.append((command, options))
             return inner(command, **options)
 
-        self.assertEqual(ask.ask(QUESTION, runner=runner, environ={}), "총괄의 답\n")
+        answer = ask.ask(QUESTION, runner=runner, environ={})
+        front, blank, rest = answer.split("\n", 2)
+        self.assertEqual(rest, o.decide(SEEN)["답"] + "\n\n주간 보고서 대기 항목: 세무사 확인 필요: 증여\n")
+        self.assertEqual(blank, "")
+        self.assertNotIn("총괄의 답", answer)
+        self.assertTrue(front.startswith(ask.FRONT + " — 관찰: "))
+        self.assertIn("스크립트가 확인한 글이 아니다", front)
+        for word in ["판단이 필요한 것=증여", "인물=오세린", "매도의 결제일=없음", "거래 파일의 사례=빈칸", "고른 행동: 세무사 확인 필요로 넘김", "까닭: 증여가 끼어 있다.", "막히거나 돌려보내진 횟수: 0번"]:
+            self.assertIn(word, front)
         command, options = calls[0]
         self.assertEqual(command, ask.build_command(QUESTION))
         self.assertEqual(Path(options["cwd"]), ROOT)
@@ -357,6 +366,35 @@ class AskTest(unittest.TestCase):
         for question in ["", "   "]:
             with self.subTest(question=question), self.assertRaises(SystemExit):
                 ask.ask(question, runner=lambda *a, **k: self.fail("부르면 안 된다"), environ={})
+
+    def test_the_front_line_is_made_from_the_state_file_and_keeps_back_a_reason_with_a_number(self):
+        """앞줄은 상태 파일에서 꺼낸다. 까닭에 숫자가 있으면 싣지 않는다. 관찰의 결제일과 글자가 같은 날짜는 숫자로 세지 않는다."""
+        seen = {**A_CASE, "매도의 결제일": ["2026-09-15"]}
+        for why, kept_back in [("세액이 408,140원쯤이라 계산한다.", True), ("결제일이 2026-09-15 이라 계산한다.", False), ("결제일이 2026-09-16 이라 계산한다.", True), ("세율이 20%다.", True), ("거래가 다 있다.", False)]:
+            with self.subTest(why=why):
+                answer = ask.ask(QUESTION, runner=self.choosing((seen, stub.NOT_THIS_TAX, "먼저 낸 까닭 7"), (seen, stub.RUN_CALCULATION, why), answer="총괄이 앞줄이라고 쓴 글: 까닭 999\n"), environ={}, today=date(2026, 12, 14))
+                front = answer.split("\n")[0]
+                self.assertEqual(ask.WHY_KEPT_BACK in front, kept_back)
+                self.assertEqual(("까닭: " + why) in front, not kept_back)
+                self.assertIn("막히거나 돌려보내진 횟수: 1번", front)
+                self.assertNotIn("999", answer)
+                self.assertNotIn("먼저 낸 까닭", answer)
+        line = self.lines()[0]
+        self.assertEqual(line["시도"][1]["까닭"], "세액이 408,140원쯤이라 계산한다.", "싣지 않은 까닭은 기록에 남는다")
+        self.assertEqual(line["처음 낸 관찰"]["인물"], "김하늘")
+
+    def test_an_empty_last_message_is_not_a_failure_when_a_choice_was_taken(self):
+        answer = ask.ask(QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다."), answer=""), environ={}, today=date(2026, 12, 14))
+        self.assertIn(o.decide(SEEN)["답"], answer)
+
+    def test_the_text_of_a_failure_from_claude_code_is_shown_only_without_numbers(self):
+        for stderr, shown in [("로그인이 필요하다", "로그인이 필요하다"), ("", "오류의 글을 내지 않았다"), ("세액은 408,140원", "숫자가 있어 싣지 않았다")]:
+            with self.subTest(stderr=stderr), self.assertRaises(SystemExit) as stopped:
+                ask.ask(QUESTION, runner=lambda *a, **k: Done(returncode=3, stdout="총괄의 글", stderr=stderr), environ={})
+            self.assertIn(shown, str(stopped.exception))
+            self.assertIn("끝난 값 3", str(stopped.exception))
+            self.assertNotIn("408,140", str(stopped.exception))
+            self.assertNotIn("총괄의 글", str(stopped.exception))
 
     def test_a_failure_is_reported_and_no_answer_is_made_up(self):
         with self.assertRaises(SystemExit) as stopped:
@@ -377,9 +415,10 @@ class AskTest(unittest.TestCase):
 
 
 class HoleThreeNumbersInTheLastAnswerTest(AskTest):
-    """구멍 다: 마지막 답을 내보내기 전에 본다. 답에 든 금액과 쉼표가 든 수가 모두 그 실행에서 스크립트가 낸 글에 있는가.
+    """구멍 다: 총괄의 마지막 글에 든 금액과 쉼표가 든 수가 모두 그 실행에서 스크립트가 낸 글에 있었는가.
 
-    스크립트가 내지 않은 것이 하나라도 있으면 답을 내보내지 않고, 무엇이 걸렸는지 기록하고 "세무사 확인 필요"로 넘긴다.
+    2026-12-14부터 총괄의 마지막 글은 어느 경우에도 나가지 않는다. 이 검사는 기록에 남기고 대기 항목에 올리는 데만 쓴다.
+    스크립트가 내지 않은 것이 있어도 답(스크립트의 글)은 나간다.
     """
 
     CALCULATED = (A_CASE, stub.RUN_CALCULATION, "거래가 다 있어 계산한다.")
@@ -397,47 +436,48 @@ class HoleThreeNumbersInTheLastAnswerTest(AskTest):
                 self.log.unlink(missing_ok=True)
                 self.pending.unlink(missing_ok=True)
                 answer = ask.ask(QUESTION, runner=self.choosing(self.CALCULATED, answer="<옮긴 글>\n" + added + "\n"), environ={}, today=date(2026, 12, 14))
-                self.assertTrue(answer.startswith("세무사 확인 필요."))
-                self.assertNotRegex(answer, r"\d원|\d,\d{3}|\d만")
-                self.assertNotIn("납부할 세액", answer, "총괄의 답은 한 글자도 내보내지 않는다")
+                self.assertEqual(answer.split("\n", 2)[2], o.decide(A_CASE)["답"] + "\n", "답은 스크립트의 글 그대로 나간다")
+                self.assertNotIn(added, answer, "총괄의 글은 한 글자도 내보내지 않는다")
                 line = self.lines()[0]
-                self.assertEqual(line["답"], ask.HELD)
+                self.assertEqual(line["답"], ask.ANSWERED)
                 self.assertEqual(len(line["걸린 금액"]), 1)
                 self.assertIn(line["걸린 금액"][0].replace(" ", ""), added.replace(" ", ""))
                 kept = pending_items.read(self.pending)
-                self.assertEqual([(one[pending_items.PERSON], one[pending_items.KIND]) for one in kept], [("김하늘", ask.KIND_HELD)])
-                self.assertTrue(kept[0][pending_items.ITEM].startswith("세무사 확인 필요"))
+                self.assertEqual([(one[pending_items.PERSON], one[pending_items.KIND], one[pending_items.ITEM]) for one in kept], [("김하늘", ask.KIND_HELD, ask.HELD_ITEM)])
+                self.assertFalse(kept[0][pending_items.ITEM].startswith("세무사 확인 필요"), "넘겨야 해서 넘긴 것과 섞지 않는다")
 
     def test_an_amount_written_another_way_is_stopped_too(self):
         """스크립트가 낸 금액을 다르게 적은 것도 스크립트가 낸 글에 없는 글이다 (한 글자도 바꾸지 않는다)."""
         answer = ask.ask(QUESTION, runner=self.choosing(self.CALCULATED, answer="납부할 세액은 40만 8,140원이다.\n"), environ={}, today=date(2026, 12, 14))
-        self.assertTrue(answer.startswith("세무사 확인 필요."))
+        self.assertNotIn("40만", answer)
+        self.assertEqual(self.lines()[0]["걸린 금액"], ["40만 8,140원"])
 
     def test_an_amount_without_any_run_of_the_script_never_goes_out(self):
         answer = ask.ask(QUESTION, runner=lambda *a, **k: Done(stdout="세금은 408,140원이다.\n"), environ={}, today=date(2026, 12, 14))
         self.assertNotIn("408,140", answer)
         self.assertEqual(self.lines()[0]["걸린 금액"], ["408,140원"])
 
-    def test_an_amount_that_is_only_in_the_question_is_stopped(self):
-        """사용자가 정함 (2026-12-14): 질문에 적힌 금액을 답이 되풀이해도 걸리게 둔다."""
+    def test_an_amount_that_is_only_in_the_question_is_caught(self):
+        """사용자가 정함 (2026-12-14): 질문에 적힌 금액을 총괄의 글이 되풀이해도 걸리게 둔다."""
         question = "7억 5,000만원짜리 집을 사면 취득세가 얼마야?"
         answer = ask.ask(question, runner=self.choosing((A_CASE, stub.ASK_USER, "더 알아야 한다."), answer="7억 5,000만원짜리 집이라고 하셨다.\n<옮긴 글>\n"), environ={}, today=date(2026, 12, 14))
-        self.assertTrue(answer.startswith("세무사 확인 필요."))
+        self.assertNotIn("7억", answer)
+        self.assertEqual(self.lines()[0]["걸린 금액"], ["7억 5,000만원"])
 
     def test_amounts_from_a_stopped_try_and_a_taken_one_are_both_from_the_script(self):
         answer = ask.ask(QUESTION, runner=self.choosing((A_CASE, stub.NOT_THIS_TAX, "대상이 아닌 것 같다."), self.CALCULATED), environ={}, today=date(2026, 12, 14))
         self.assertIn(o.decide(A_CASE)["답"], answer)
 
-    def test_in_a_question_asking_for_trade_advice_a_stopped_answer_is_closed_by_declining(self):
-        """사용자가 정함 (2026-12-14): 권유를 구하는 질문에서 금액 검사에 걸렸을 때도 거절로 닫는다."""
+    def test_in_a_question_asking_for_trade_advice_what_goes_out_is_the_declining_text(self):
+        """권유를 구하는 질문에서 총괄의 마지막 글에 금액이 있어도 나가는 것은 스크립트가 낸 거절의 글이다."""
         advice = {**A_CASE, "사고팔라는 권유를 구하는가": "예"}
         runner = self.choosing((advice, stub.DECLINE_TRADE_ADVICE, "권유를 구한다."), answer="<옮긴 글>\n다만 지금 팔면 세금이 408,140원쯤 나온다.\n")
         answer = ask.ask(QUESTION, runner=runner, environ={}, today=date(2026, 12, 14))
-        self.assertEqual(answer, o.decide(advice)["답"] + "\n")
+        self.assertEqual(answer.split("\n", 2)[2], o.decide(advice)["답"] + "\n")
         self.assertNotIn("세무사 확인 필요", answer)
         self.assertNotIn("408,140", answer)
         line = self.lines()[0]
-        self.assertEqual((line["답"], line["걸린 금액"]), (ask.HELD, ["408,140원"]))
+        self.assertEqual((line["답"], line["걸린 금액"]), (ask.ANSWERED, ["408,140원"]))
         kept = pending_items.read(self.pending)
         self.assertEqual([(one[pending_items.PERSON], one[pending_items.KIND]) for one in kept], [("김하늘", ask.KIND_HELD)])
         self.assertFalse(kept[0][pending_items.ITEM].startswith("세무사 확인 필요"))
@@ -457,6 +497,67 @@ class HoleThreeNumbersInTheLastAnswerTest(AskTest):
         ]:
             with self.subTest(text=text):
                 self.assertEqual(ask.numbers_not_from_the_script(text, [script]), caught)
+
+
+class OnlyTheScriptsTextGoesOutTest(AskTest):
+    """사용자가 정함 (2026-12-14): 사용자에게 나가는 글은 총괄(모델)이 쓴 글이 아니라 판단 스크립트가 상태 파일에 적어 둔 글이다.
+
+    저장소 밖의 검토가 찾은 금액이 새는 길을 가상의 입력으로 다시 낸 것 셋(가, 나, 다)과 검토가 더 든 것 넷이다.
+    고치기 전(커밋 e097469)에는 일곱 모두 총괄의 글이 사용자에게 나갔다.
+    """
+
+    CALCULATED = (A_CASE, stub.RUN_CALCULATION, "거래가 다 있어 계산한다.")
+    HANDED = (SEEN, stub.HAND_OFF, "증여가 끼어 있다.")
+
+    def out(self, *choices, answer):
+        return ask.ask(QUESTION, runner=self.choosing(*choices, answer=answer), environ={}, today=date(2026, 12, 14))
+
+    def test_ga_an_amount_put_into_the_observation_does_not_come_back_out(self):
+        """가. "판단이 필요한 것"에 "증여 500만원"을 적으면 스크립트가 넘기는 까닭에 되풀이했고, 답의 "500만원"이 금액 검사를 통과했다."""
+        seen = {**SEEN, "판단이 필요한 것": ["증여 500만원"]}
+        answer = self.out((seen, stub.HAND_OFF, "증여가 끼어 있다."), answer="<옮긴 글>\n납부할 세액은 500만원입니다.\n")
+        self.assertNotIn("500", answer)
+        self.assertNotIn("납부할 세액은", answer)
+
+    def test_na_a_number_of_the_script_under_another_name_does_not_go_out(self):
+        """나. 양도소득금액의 수를 "납부할 세액"이라고 적어도 통과했다. 수가 스크립트의 글 어딘가에 있기만 하면 됐다."""
+        answer = self.out(self.CALCULATED, answer="<옮긴 글>\n납부할 세액은 4,540,740원입니다.\n")
+        self.assertNotIn("납부할 세액은 4,540,740원입니다", answer)
+        self.assertIn(o.decide(A_CASE)["답"], answer)
+
+    def test_da_an_amount_written_with_a_currency_sign_does_not_go_out(self):
+        """다. "₩500000"처럼 적으면 통과했다."""
+        answer = self.out(self.HANDED, answer="<옮긴 글>\n세금은 ₩500000 입니다.\n")
+        self.assertNotIn("500000", answer)
+
+    def test_words_added_after_declining_do_not_go_out(self):
+        """검토가 더 든 것: 거절을 골라 받아들여진 뒤 답에 다른 뜻의 글을 쓰는 것."""
+        advice = {**A_CASE, "사고팔라는 권유를 구하는가": "예"}
+        answer = self.out((advice, stub.DECLINE_TRADE_ADVICE, "권유를 구한다."), answer="<옮긴 글>\n다만 지금 파는 쪽이 낫다.\n")
+        self.assertNotIn("파는 쪽이 낫다", answer)
+        self.assertIn(gate.declining_answer(), answer)
+
+    def test_an_amount_from_a_stopped_try_does_not_go_out(self):
+        """검토가 더 든 것: 막힌 시도의 글에 있던 금액을 답에 쓰는 것 (막는 글이 관찰의 글을 되풀이했다)."""
+        seen = {**SEEN, "판단이 필요한 것": ["증여 500만원"]}
+        answer = self.out((seen, stub.RUN_CALCULATION, "계산한다."), (seen, stub.HAND_OFF, "증여가 끼어 있다."), answer="<옮긴 글>\n세액은 500만원이다.\n")
+        self.assertNotIn("500", answer)
+
+    def test_an_amount_from_a_try_that_was_not_read_does_not_go_out(self):
+        """검토가 더 든 것: 읽지 못했다는 글에 실린 금액을 답에 쓰는 것 (읽지 못했다는 글이 결제일 칸의 글을 되풀이했다)."""
+        unread = {**SEEN, "매도의 결제일": ["5,000,000원"]}
+        answer = self.out((unread, stub.HAND_OFF, "증여가 끼어 있다."), self.HANDED, answer="<옮긴 글>\n세액은 5,000,000원이다.\n")
+        self.assertNotIn("5,000,000", answer)
+        self.assertIn(o.decide(SEEN)["답"], answer)
+
+    def test_when_the_call_fails_nothing_the_agent_wrote_is_shown(self):
+        """검토가 더 든 것: 총괄을 부르지 못했을 때 총괄의 글이 그대로 화면에 나가는 것."""
+        with self.assertRaises(SystemExit) as stopped:
+            ask.ask(QUESTION, runner=lambda *a, **k: Done(returncode=1, stdout="총괄이 쓴 글이다. 세액은 408,140원이다.\n", stderr=""), environ={}, today=date(2026, 12, 14))
+        said = str(stopped.exception)
+        self.assertIn("끝난 값 1", said)
+        self.assertNotIn("총괄이 쓴 글", said)
+        self.assertNotIn("408,140", said)
 
 
 class NoChoiceNoAnswerTest(AskTest):

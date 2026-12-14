@@ -467,6 +467,77 @@ class WhatIsSentBackDoesNotPointTest(GateCase):
             self.assertNotIn(name, result[gate.SCREEN])
 
 
+class NothingTheAgentWroteComesBackTest(GateCase):
+    """사용자가 정함 (2026-12-14): 관찰의 글 칸에 숫자가 있으면 받지 않는다. 결제일 칸은 날짜의 모양만 받는다.
+
+    넘기는 까닭과 대기 항목에는 스크립트가 이미 아는 낱말만 싣는다. 모르는 글은 싣지 않고 수만 적는다.
+    그 전에는 스크립트가 넘기는 까닭, 막는 글, 읽지 못했다는 글에 관찰의 글을 되풀이했고, 그 글에 실린 금액이 "스크립트가 낸 글"이 됐다.
+    """
+
+    def test_a_number_in_a_text_field_is_not_read_and_is_not_said_back(self):
+        for field, value in [("판단이 필요한 것", ["증여 500만원"]), ("판단이 필요한 것", ["증여", "세액 ５００만원"]), ("인물", "김하늘 408,140원"), ("거래 파일의 사례", "A 9"), ("취득 표의 사례", "L7")]:
+            with self.subTest(field=field):
+                self.new_question()
+                result = self.choose(stock(**{field: value}), stub.HAND_OFF)
+                self.assertEqual(result[gate.RESULT], gate.NOT_READ)
+                self.assertEqual(result[gate.ANSWER], "")
+                self.assertNotRegex(result[gate.SCREEN], r"\d")
+                self.assertIn(f"'{field}' 칸에는 숫자를 적지 않는다", result[gate.SCREEN])
+                self.assertIsNone(gate.read_session(self.session)[gate.OBSERVED], "읽지 못한 관찰은 잠기지 않는다")
+
+    def test_a_settlement_day_takes_only_the_shape_of_a_day_and_is_not_said_back(self):
+        for day in ["5,000,000원", "20260915", "2026-9-15", "2026-09-15 세액 100원", "2026-W01-1", "2026-13-01", ""]:
+            with self.subTest(day=day):
+                self.new_question()
+                result = self.choose(stock(**{"매도의 결제일": [day]}), CALC)
+                self.assertEqual(result[gate.RESULT], gate.NOT_READ)
+                self.assertNotIn("5,000,000", result[gate.SCREEN])
+                self.assertNotIn("100원", result[gate.SCREEN])
+        self.new_question()
+        self.assertEqual(self.choose(stock(**{"매도의 결제일": ["2026-09-15"]}), CALC)[gate.RESULT], gate.ACCEPTED)
+
+    def test_the_name_of_a_field_the_script_does_not_know_is_not_said_back(self):
+        result = self.choose({**stock(), "세액은 408,140원": "예"}, CALC)
+        self.assertEqual(result[gate.RESULT], gate.NOT_READ)
+        self.assertNotIn("408,140", result[gate.SCREEN])
+        self.assertIn("모르는 칸이 1개 있다", result[gate.SCREEN])
+
+    def test_only_words_the_script_knows_are_carried_into_the_reason_and_the_pending_item(self):
+        seen = stock(**{"인물": "오세린", "판단이 필요한 것": ["증여", "세액은 오백만 원이다"], "매도의 결제일": [], "거래 파일의 사례": ""})
+        stopped = self.choose(seen, CALC)
+        self.assert_blocked(stopped, gate.BLOCK_JUDGMENT)
+        self.assertNotIn("오백만", stopped[gate.SCREEN])
+        result = self.choose(seen, stub.HAND_OFF)
+        self.assertEqual(result[gate.RESULT], gate.ACCEPTED)
+        for text in (result[gate.ANSWER], result[gate.SCREEN], " ".join(result[gate.PENDING])):
+            self.assertNotIn("오백만", text)
+        self.assertIn("넘기는 까닭: 증여 (그 밖의 까닭 1개는 기록에만 남겼다).", result[gate.ANSWER])
+        self.assertEqual(result[gate.PENDING], ["세무사 확인 필요: 증여 (그 밖의 까닭 1개는 기록에만 남겼다)"])
+        self.assertEqual(gate.read_session(self.session)[gate.OBSERVED]["판단이 필요한 것"], ["증여", "세액은 오백만 원이다"], "총괄이 적은 글은 상태 파일(기록)에 남는다")
+
+    def test_a_reason_the_script_does_not_know_is_still_handed_off(self):
+        seen = stock(**{"판단이 필요한 것": ["처음 듣는 사정"]})
+        self.assert_blocked(self.choose(seen, CALC), gate.BLOCK_JUDGMENT)
+        result = self.choose(seen, stub.HAND_OFF)
+        self.assertNotIn("처음 듣는 사정", result[gate.ANSWER])
+        self.assertIn("넘기는 까닭: 그 밖의 까닭 1개는 기록에만 남겼다.", result[gate.ANSWER])
+
+    def test_a_longer_text_that_holds_a_known_word_is_carried_as_the_known_word_only(self):
+        result = self.choose(stock(**{"판단이 필요한 것": ["배우자에게 증여받은 주식"]}), stub.HAND_OFF)
+        self.assertIn("넘기는 까닭: 증여.", result[gate.ANSWER])
+        self.assertNotIn("배우자에게 증여받은 주식", result[gate.ANSWER])
+
+    def test_the_text_kept_for_the_user_is_in_the_state_file(self):
+        """묻는 명령(ask.py)은 총괄의 글이 아니라 상태 파일의 이 두 칸을 내보낸다."""
+        result = self.choose(GIFT, stub.HAND_OFF)
+        kept = gate.read_session(self.session)
+        self.assertEqual(kept[gate.LAST_ANSWER], result[gate.ANSWER])
+        self.assertEqual(kept[gate.SHOWN_PENDING], ["세무사 확인 필요: 증여"])
+        self.new_question()
+        self.choose(stock(), stub.HAND_OFF)
+        self.assertEqual(gate.read_session(self.session)[gate.SHOWN_PENDING], [stub.HAND_OFF + " (스크립트의 판정 기준에는 넘길 까닭이 걸리지 않았다)"], "화면에 낸 것과 같다. 조심스러운 선택이라는 말은 붙지 않는다")
+
+
 class ReasonWordsTest(GateCase):
     """까닭의 글이 검증 상태를 넘겨 말하지 않게 한다. 규칙 문서가 '일부 검증'이면 "규칙이 검증됐고"라고 쓰지 않는다."""
 

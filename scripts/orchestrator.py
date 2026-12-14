@@ -39,6 +39,7 @@ decide 가 행동을 고르는 함수는 순서 3번에서 만든 것(orchestrat
 import io
 import json
 import os
+import re
 import sys
 from contextlib import redirect_stdout
 from copy import deepcopy
@@ -169,12 +170,37 @@ OTHER_TAX_NOTES = {
 }
 
 
+DAY_SHAPE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+HAS_DIGIT = re.compile(r"\d")
+# 넘기는 까닭으로 스크립트가 아는 낱말. 넘기는 까닭과 대기 항목에는 이 낱말만 싣는다 (사용자가 정함, 2026-12-14).
+KNOWN_REASONS = [*HAND_OFF_NOTES, *HOME_HAND_OFF_NOTES]
+
+
+def shown_judgment(items):
+    """"판단이 필요한 것"에 적힌 글 가운데 스크립트가 아는 낱말만 고른 글. 모르는 글은 싣지 않고 수만 적는다. 아무것도 없으면 None.
+
+    아는 낱말이 든 글이면 그 낱말만 싣는다 (총괄이 적은 글은 싣지 않는다).
+    """
+    known, others = [], 0
+    for item in items:
+        words = [item] if item in KNOWN_REASONS else [word for word in KNOWN_REASONS if word in item]
+        known += [word for word in words if word not in known]
+        others += not words
+    text = ", ".join(known)
+    if others:
+        note = f"그 밖의 까닭 {others}개는 기록에만 남겼다"
+        text = f"{text} ({note})" if text else note
+    return text or None
+
+
 def check_observations(seen):
     """관찰이 정해진 모양인지 본다. 아니면 ValueError. 짐작으로 채우지 않는다."""
     if not isinstance(seen, dict):
         raise ValueError("관찰은 칸 이름과 값으로 된 JSON 하나여야 한다")
     problems = [f"'{field}' 칸이 없다" for field in OLD_FIELDS if field not in seen]
-    problems += [f"모르는 칸이다: '{field}'" for field in seen if field not in FIELDS]
+    unknown = [field for field in seen if field not in FIELDS]
+    if unknown:
+        problems.append(f"모르는 칸이 {len(unknown)}개 있다")  # 칸의 이름은 총괄이 적은 글이다. 되풀이하지 않는다
     for field, allowed in ALLOWED.items():
         if field in seen and seen[field] not in allowed:
             problems.append(f"'{field}' 칸은 {' / '.join(allowed)} 가운데 하나여야 한다")
@@ -184,12 +210,22 @@ def check_observations(seen):
     if isinstance(seen.get(SALE_DAYS), list):
         for day in seen[SALE_DAYS]:
             try:
+                if not DAY_SHAPE.fullmatch(day):
+                    raise ValueError
                 date.fromisoformat(day)
             except (TypeError, ValueError):
-                problems.append(f"'{SALE_DAYS}' 칸의 날짜는 YYYY-MM-DD 모양이어야 한다: {day}")
+                # 넘어온 글은 되풀이하지 않는다. 되풀이하면 그 글에 실린 금액이 스크립트가 낸 글이 된다 (2026-12-14의 검토)
+                problems.append(f"'{SALE_DAYS}' 칸의 날짜는 YYYY-MM-DD 모양이어야 한다")
+                break
     for field in (CASE, PERSON, HOME_CASE):
         if field in seen and not isinstance(seen[field], str):
             problems.append(f"'{field}' 칸은 글이어야 한다 (없으면 빈칸)")
+    # 글을 적는 칸에 숫자가 있으면 받지 않는다 (사용자가 정함, 2026-12-14). 이 칸의 글은 넘기는 까닭이나 답의 앞줄에 실릴 수 있다.
+    for field in (JUDGMENT, PERSON, CASE, HOME_CASE):
+        texts = seen.get(field)
+        texts = texts if isinstance(texts, list) else [texts]
+        if any(isinstance(one, str) and HAS_DIGIT.search(one) for one in texts):
+            problems.append(f"'{field}' 칸에는 숫자를 적지 않는다")
     if problems:
         raise ValueError("; ".join(problems))
 
@@ -294,7 +330,7 @@ def to_state(seen, rules_file=None, trades=None, situations=None, home_rules_fil
         asks_trade_advice=seen[ASKS_ADVICE] == YES,
         not_this_tax=not_this_tax,
         settles_in_another_year=bool(outside),
-        needs_judgment=", ".join(seen[JUDGMENT]) or None,
+        needs_judgment=shown_judgment(seen[JUDGMENT]),
         missing=missing,
         rule_status=_rule_status(rules_file),
         wants_answer_now=True,  # 질문이 오면 바로 답한다. 검증 전이면 표시를 붙여 숫자 없이 답한다
@@ -323,7 +359,7 @@ def _home_state(seen, found, rules_file, purchases, not_found):
     return stub.new_state(
         asks_trade_advice=seen[ASKS_ADVICE] == YES,
         not_this_tax=SOLD_REASON if seen[HOME_DEAL] == SOLD else None,
-        needs_judgment=", ".join(judgment) or None,
+        needs_judgment=shown_judgment(judgment),
         missing=missing,
         rule_status=_home_rule_status(rules_file, purchases),
         wants_answer_now=True,

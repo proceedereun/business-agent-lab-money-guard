@@ -171,7 +171,12 @@ class AnswerTest(unittest.TestCase):
             with self.subTest(word=word):
                 result = o.decide(observe(**{"판단이 필요한 것": [word]}))
                 self.assertEqual([action for action, _ in result["행동"]], [stub.HAND_OFF])
-                self.assertIn(word, result["답"])
+                if word == "지어낸 다른 까닭":  # 스크립트가 모르는 글은 싣지 않고 수만 적는다 (사용자가 정함, 2026-12-14)
+                    self.assertNotIn(word, result["답"])
+                    self.assertNotIn(word, " ".join(result["주간 보고서"]))
+                    self.assertIn("그 밖의 까닭 1개는 기록에만 남겼다", result["답"])
+                else:
+                    self.assertIn(word, result["답"])
                 self.assertNotRegex(result["답"], AMOUNT)
 
     def test_hand_off_marks_a_reason_whose_rule_is_not_in_the_rule_document(self):
