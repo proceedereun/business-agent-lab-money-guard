@@ -59,6 +59,8 @@ HELD_ANSWER = "\n".join(
     ]
 )
 HELD_ITEM = "세무사 확인 필요: 총괄의 답에 스크립트가 내지 않은 금액이 있어 답을 내보내지 않았다"
+# 권유를 구하는 질문에서는 금액 검사에 걸려도 매매 권유 거절로 닫는다 (사용자가 정함, 2026-12-14)
+HELD_ITEM_ADVICE = "금액 검사에 걸림: 총괄의 답에 스크립트가 내지 않은 금액이 있었다. 권유를 구하는 질문이라 매매 권유 거절로 닫았다"
 # 금액: "408,140원", "250만 원", "7억 5,000만원", "40만 8,140원". 쉼표가 든 수: "448,954", "12,345"
 UNIT = r"(?:조|억|만|천)"
 WON = re.compile(rf"(?<![\d,])(?:\d[\d,]*\s*{UNIT}\s*)*\d[\d,]*\s*{UNIT}?\s*원")
@@ -125,7 +127,10 @@ def _keep(session, item, action, kind, today):
 
 
 def hold(session, today=None):
-    """답을 내보내지 않기로 했을 때: 대기 항목에 올리고 "세무사 확인 필요"의 글을 돌려준다."""
+    """답을 내보내지 않기로 했을 때: 대기 항목에 올리고 "세무사 확인 필요"의 글을 돌려준다. 권유를 구하는 질문이면 매매 권유 거절의 글을 돌려준다."""
+    if gate.asks_trade_advice(session[gate.OBSERVED]):
+        _keep(session, HELD_ITEM_ADVICE, stub.DECLINE_TRADE_ADVICE, KIND_HELD, today)
+        return gate.declining_answer() + "\n"
     _keep(session, HELD_ITEM, stub.HAND_OFF, KIND_HELD, today)
     return HELD_ANSWER + "\n"
 

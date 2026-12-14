@@ -384,6 +384,40 @@ class HoleTwoTheScriptCountsTest(GateCase):
         self.assertEqual(pending_items.read(self.pending), [], "쌓으라는 환경 값이 없으면 대기 항목을 쌓지 않는다")
 
 
+class TradeAdviceEndsInDecliningTest(GateCase):
+    """사용자가 정함 (2026-12-14): 권유를 구하는 질문에서 다시 고르는 횟수의 끝에 닿으면 '세무사 확인 필요'가 아니라 매매 권유 거절로 닫는다."""
+
+    def test_the_end_of_a_question_asking_for_trade_advice_is_declining(self):
+        for _ in range(gate.TRIES - 1):
+            self.assertEqual(self.choose(ADVICE, CALC)[gate.RESULT], gate.BLOCKED)
+        last = self.choose(ADVICE, stub.HAND_OFF)
+        self.assertEqual(last[gate.RESULT], gate.END_REACHED)
+        self.assertEqual(last[gate.ANSWER], o.decide(ADVICE)["답"])
+        self.assertNotIn("세무사 확인 필요", last[gate.ANSWER])
+        self.assertNotRegex(last[gate.SCREEN], AMOUNT)
+        self.assertIn(o.ANSWER_START + "\n" + last[gate.ANSWER] + "\n" + o.ANSWER_END, last[gate.SCREEN])
+        kept = pending_items.read(self.pending)
+        self.assertEqual([(one[pending_items.PERSON], one[pending_items.KIND]) for one in kept], [("김하늘", gate.KIND_END)])
+        self.assertFalse(kept[0][pending_items.ITEM].startswith("세무사 확인 필요"))
+        self.assertEqual(self.choose(ADVICE, stub.DECLINE_TRADE_ADVICE)[gate.RESULT], gate.CLOSED)
+
+    def test_the_end_reached_by_reasons_or_changed_observations_is_declining_too(self):
+        for _ in range(gate.TRIES - 1):
+            self.choose(ADVICE, stub.DECLINE_TRADE_ADVICE, why="검증된 규칙으로 계산한다.")
+        last = self.choose(ADVICE, stub.DECLINE_TRADE_ADVICE, why="검증된 규칙으로 계산한다.")
+        self.assertEqual((last[gate.RESULT], last[gate.ANSWER]), (gate.END_REACHED, o.decide(ADVICE)["답"]))
+        self.new_question()
+        self.choose(ADVICE, CALC)
+        for _ in range(gate.TRIES - 1):
+            last = self.choose({**ADVICE, "사고팔라는 권유를 구하는가": "아니오"}, CALC)
+        self.assertEqual((last[gate.RESULT], last[gate.ANSWER]), (gate.END_REACHED, o.decide(ADVICE)["답"]), "처음 낸 관찰이 권유를 구한다고 했다")
+
+    def test_any_other_question_still_ends_in_handing_off(self):
+        for _ in range(gate.TRIES):
+            last = self.choose(GIFT, CALC)
+        self.assertTrue(last[gate.ANSWER].startswith("세무사 확인 필요."))
+
+
 class ReasonWordsTest(GateCase):
     """까닭의 글이 검증 상태를 넘겨 말하지 않게 한다. 규칙 문서가 '일부 검증'이면 "규칙이 검증됐고"라고 쓰지 않는다."""
 

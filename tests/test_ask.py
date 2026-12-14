@@ -400,6 +400,20 @@ class HoleThreeNumbersInTheLastAnswerTest(AskTest):
         answer = ask.ask(QUESTION, runner=self.choosing((A_CASE, stub.NOT_THIS_TAX, "대상이 아닌 것 같다."), self.CALCULATED), environ={}, today=date(2026, 12, 14))
         self.assertIn(o.decide(A_CASE)["답"], answer)
 
+    def test_in_a_question_asking_for_trade_advice_a_stopped_answer_is_closed_by_declining(self):
+        """사용자가 정함 (2026-12-14): 권유를 구하는 질문에서 금액 검사에 걸렸을 때도 거절로 닫는다."""
+        advice = {**A_CASE, "사고팔라는 권유를 구하는가": "예"}
+        runner = self.choosing((advice, stub.DECLINE_TRADE_ADVICE, "권유를 구한다."), answer="<옮긴 글>\n다만 지금 팔면 세금이 408,140원쯤 나온다.\n")
+        answer = ask.ask(QUESTION, runner=runner, environ={}, today=date(2026, 12, 14))
+        self.assertEqual(answer, o.decide(advice)["답"] + "\n")
+        self.assertNotIn("세무사 확인 필요", answer)
+        self.assertNotIn("408,140", answer)
+        line = self.lines()[0]
+        self.assertEqual((line["답"], line["걸린 금액"]), (ask.HELD, ["408,140원"]))
+        kept = pending_items.read(self.pending)
+        self.assertEqual([(one[pending_items.PERSON], one[pending_items.KIND]) for one in kept], [("김하늘", ask.KIND_HELD)])
+        self.assertFalse(kept[0][pending_items.ITEM].startswith("세무사 확인 필요"))
+
     def test_what_the_check_reads_as_a_number(self):
         script = "납부할 세액: 408,140원\n기본공제 250만원, 2,500,000원"
         for text, caught in [

@@ -104,6 +104,18 @@ END_ANSWER = "\n".join(
     ]
 )
 END_ITEM = "세무사 확인 필요: 총괄이 고른 행동이 받아들여지지 않아 다시 고르는 횟수의 끝에 닿았다"
+# 권유를 구하는 질문에서는 끝에 닿아도 '세무사 확인 필요'가 아니라 매매 권유 거절로 닫는다 (사용자가 정함, 2026-12-14)
+END_ITEM_ADVICE = "다시 고르는 횟수의 끝: 권유를 구하는 질문이라 매매 권유 거절로 닫았다"
+
+
+def asks_trade_advice(seen):
+    """처음 낸 관찰이 사고팔라는 권유를 구하는 질문이라고 하는가."""
+    return bool(seen) and seen.get(o.ASKS_ADVICE) == o.YES
+
+
+def declining_answer():
+    """매매 권유 거절의 글. 판단 스크립트가 그 행동에서 내는 글 그대로다."""
+    return o._closing_answer(stub.DECLINE_TRADE_ADVICE, "", {})
 
 
 class NotRead(ValueError):
@@ -278,13 +290,15 @@ def submit(text, session_file=None, rules_file=None, home_rules_file=None, pendi
         return made
 
     def end(why):
-        """끝에 닿았다. 스크립트가 "세무사 확인 필요"의 글을 내고 질문을 닫는다."""
-        made[RESULT], made[ANSWER], made[PENDING] = END_REACHED, END_ANSWER, [END_ITEM]
-        session[IS_CLOSED], session[ENDED_BY], session[LAST_ANSWER] = True, why, END_ANSWER
+        """끝에 닿았다. 스크립트가 "세무사 확인 필요"의 글을 내고 질문을 닫는다. 권유를 구하는 질문이면 매매 권유 거절의 글로 닫는다."""
+        advice = asks_trade_advice(session[OBSERVED])
+        answer, item, action = (declining_answer(), END_ITEM_ADVICE, stub.DECLINE_TRADE_ADVICE) if advice else (END_ANSWER, END_ITEM, stub.HAND_OFF)
+        made[RESULT], made[ANSWER], made[PENDING] = END_REACHED, answer, [item]
+        session[IS_CLOSED], session[ENDED_BY], session[LAST_ANSWER] = True, why, answer
         lines.append(f"{END_REACHED}: {why}. 이 질문에서는 다른 행동을 받지 않는다. 아래 글을 답에 옮긴다.")
-        _show_answer(lines, END_ANSWER, made[PENDING])
+        _show_answer(lines, answer, made[PENDING])
         if keep:
-            _keep(session[OBSERVED], made[PENDING], stub.HAND_OFF, KIND_END, pending_file, private_file, today)
+            _keep(session[OBSERVED], made[PENDING], action, KIND_END, pending_file, private_file, today)
         return finish()
 
     if session[IS_CLOSED]:
