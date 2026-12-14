@@ -135,12 +135,13 @@ def front_line(session):
     seen, tries = session[gate.OBSERVED], session[gate.TRIED]
     taken = [one for one in tries if one[gate.RESULT] == gate.ACCEPTED]
     shown = lambda value: (", ".join(value) or "없음") if isinstance(value, list) else (value or "빈칸")  # noqa: E731
-    parts = ["관찰: " + " / ".join(f"{field}={shown(seen[field])}" for field in orchestrator.FIELDS)]
+    # 관찰이 한 번도 읽히지 않은 채 횟수의 끝에 닿을 수 있다. 그때는 잠긴 관찰이 없다
+    parts = ["관찰: " + (" / ".join(f"{field}={shown(seen[field])}" for field in orchestrator.FIELDS) if seen else "읽힌 것 없음")]
     parts.append("고른 행동: " + (taken[-1][gate.CHOSEN] if taken else NOTHING_TAKEN))
     if taken:
         why = " ".join(taken[-1][gate.WHY].split())
         left = why
-        for day in seen[orchestrator.SALE_DAYS]:
+        for day in seen[orchestrator.SALE_DAYS]:  # 받아들여진 행동이 있으면 잠긴 관찰도 있다
             left = left.replace(day, "")
         parts.append(WHY_KEPT_BACK if re.search(r"\d", left) else "까닭: " + why)
     parts.append(f"막히거나 돌려보내진 횟수: {len(tries) - len(taken)}번")
@@ -193,7 +194,7 @@ def keep_log(question, session, answer_state, today=None, caught=(), copied=None
         gate.ENDED_BY: session[gate.ENDED_BY],
         "걸린 금액": list(caught),
         "옮긴 글이 그대로 있는가": copied,
-        "처음 낸 관찰": session[gate.OBSERVED],
+        "잠긴 관찰": session[gate.OBSERVED],  # 처음 읽힌 관찰이다. 앞줄에 싣지 않은 것도 여기에는 남는다
         "총괄이 지시처럼 보이는 글을 봤다고 적었는가": saw_orders,
     }
     ASK_LOG.parent.mkdir(parents=True, exist_ok=True)

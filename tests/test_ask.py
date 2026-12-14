@@ -397,7 +397,7 @@ class AskTest(AskCase):
                 self.assertNotIn("먼저 낸 까닭", answer)
         line = self.lines()[0]
         self.assertEqual(line["시도"][1]["까닭"], "세액이 408,140원쯤이라 계산한다.", "싣지 않은 까닭은 기록에 남는다")
-        self.assertEqual(line["처음 낸 관찰"]["인물"], "김하늘")
+        self.assertEqual(line["잠긴 관찰"]["인물"], "김하늘")
 
     def test_an_empty_last_message_is_not_a_failure_when_a_choice_was_taken(self):
         answer = ask.ask(QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다."), answer=""), environ={}, today=date(2026, 12, 14))
@@ -621,6 +621,17 @@ class NoChoiceNoAnswerTest(AskCase):
         answer = ask.ask(QUESTION, runner=self.choosing(*tries), environ={}, today=date(2026, 12, 14))
         self.assertIn(gate.END_ANSWER, answer)
         self.assertEqual(self.lines()[0]["답"], "나왔다")
+
+    def test_the_end_reached_without_any_observation_read_still_gives_the_text_of_the_script(self):
+        """관찰이 한 번도 읽히지 않은 채 횟수의 끝에 닿아도 스크립트의 글이 나간다. 앞줄은 읽힌 관찰이 없다고 적는다."""
+        unread = {**SEEN, "매도의 결제일": ["내일"]}
+        answer = ask.ask(QUESTION, runner=self.choosing(*[(unread, stub.HAND_OFF, "증여가 끼어 있다.")] * gate.TRIES, answer="총괄의 글\n"), environ={}, today=date(2026, 12, 14))
+        front, rest = answer.split("\n", 1)
+        self.assertEqual(front, f"{ask.FRONT} — 관찰: 읽힌 것 없음 — 고른 행동: {ask.NOTHING_TAKEN} — 막히거나 돌려보내진 횟수: {gate.TRIES}번")
+        self.assertIn(gate.END_ANSWER, rest)
+        self.assertNotIn("총괄의 글", answer)
+        line = self.lines()[0]
+        self.assertEqual((line["답"], line["잠긴 관찰"], line["읽지 못한 횟수"]), ("나왔다", None, gate.TRIES))
 
     def test_an_answer_after_a_taken_choice_goes_out(self):
         answer = ask.ask(QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 14))
