@@ -46,6 +46,11 @@ ASK_LOG = ROOT / "private" / "ask-log.jsonl"  # 커밋되지 않는다 (.gitigno
 ANSWERED, NO_ANSWER = "나왔다", "답 없음"
 HELD = "내보내지 않음 (스크립트가 내지 않은 금액)"
 KIND_HELD = "금액 검사에 걸림"  # 대기 항목의 갈래
+# 총괄이 행동을 고르지 않고 쓴 답은 내보내지 않는다 (사용자가 정함, 2026-12-14). 판단 스크립트를 한 번도 부르지 않았거나,
+# 부르기는 했지만 받아들여진 행동이 없고 끝에도 닿지 않은 채로 답을 쓴 경우다.
+NOT_CHOSEN = "내보내지 않음 (행동을 고르지 않음)"
+NOT_CHOSEN_ANSWER = "총괄이 행동을 고르지 않았다. 답을 만들지 않았다."
+NOT_CHOSEN_ITEM = "행동을 고르지 않음: 총괄이 받아들여진 행동 없이 답을 써서 그 답을 내보내지 않았다"
 HELD_ANSWER = "\n".join(
     [
         "세무사 확인 필요. 답을 내보내지 않았다.",
@@ -110,14 +115,25 @@ def numbers_not_from_the_script(answer, script_texts):
     return [text for _, text in sorted(caught)]
 
 
-def hold(session, today=None):
-    """답을 내보내지 않기로 했을 때: 대기 항목에 올리고 "세무사 확인 필요"의 글을 돌려준다. 관찰이 없으면 커밋되지 않는 자리에 올린다."""
+def _keep(session, item, action, kind, today):
+    """대기 항목 하나를 올린다. 관찰이 없으면 커밋되지 않는 자리에 올린다."""
     seen = session[gate.OBSERVED]
     if seen is None:
-        pending_items.record([HELD_ITEM], "", "", stub.HAND_OFF, today or date.today(), pending_items.PRIVATE_FILE, kind=KIND_HELD)
+        pending_items.record([item], "", "", action, today or date.today(), pending_items.PRIVATE_FILE, kind=kind)
     else:
-        orchestrator.keep_pending(seen, {"주간 보고서": [HELD_ITEM], "행동": [(stub.HAND_OFF, "")]}, today=today, kind=KIND_HELD)
+        orchestrator.keep_pending(seen, {"주간 보고서": [item], "행동": [(action, "")]}, today=today, kind=kind)
+
+
+def hold(session, today=None):
+    """답을 내보내지 않기로 했을 때: 대기 항목에 올리고 "세무사 확인 필요"의 글을 돌려준다."""
+    _keep(session, HELD_ITEM, stub.HAND_OFF, KIND_HELD, today)
     return HELD_ANSWER + "\n"
+
+
+def not_chosen(session, today=None):
+    """총괄이 행동을 고르지 않고 답을 썼을 때: 그 답을 내보내지 않고, 대기 항목에 올리고, 고르지 않았다는 글을 돌려준다."""
+    _keep(session, NOT_CHOSEN_ITEM, "", pending_items.KIND_NOT_CHOSEN, today)
+    return NOT_CHOSEN_ANSWER + "\n"
 
 
 def keep_log(question, session, answer_state, today=None, caught=(), copied=None):
@@ -169,6 +185,9 @@ def ask(question, runner=subprocess.run, environ=None, today=None):
             session = gate.read_session(session_file)
             caught = numbers_not_from_the_script(done.stdout, session[gate.PRINTED])
             copied = bool(session[gate.LAST_ANSWER]) and session[gate.LAST_ANSWER] in done.stdout
+            if not session[gate.IS_CLOSED]:  # 받아들여진 행동도 없고 끝에도 닿지 않았다. 총괄이 쓴 답은 내보내지 않는다
+                state = NOT_CHOSEN
+                return not_chosen(session, today)
             if caught:
                 state = HELD
                 return hold(session, today)

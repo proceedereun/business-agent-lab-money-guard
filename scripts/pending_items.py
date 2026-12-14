@@ -29,6 +29,7 @@ DAY, PERSON, CASE, ITEM, ACTION = "날짜", "인물", "사례", "대기 항목",
 # 대기 항목의 갈래 (2026-12-14). 총괄이 고른 행동을 받는 스크립트(choice_gate.py)와 묻는 명령(ask.py)이 적는다.
 # 넘겨야 해서 넘긴 것, 조심스러운 선택, 다시 고르는 횟수의 끝, 금액 검사에 걸린 것을 이 칸으로 가른다. 그 전에 쌓인 항목에는 이 칸이 없다.
 KIND = "갈래"
+KIND_NOT_CHOSEN = "행동을 고르지 않음"  # 총괄이 행동을 고르지 않고 답을 써서 그 답을 내보내지 않았다 (ask.py)
 DONE_DAY = "끝난 날"  # 이 칸이 있으면 끝난 항목이다
 USAGE = "쓰는 법: python3 scripts/pending_items.py [done <인물> [항목 글의 일부] [YYYY-MM-DD]]"
 

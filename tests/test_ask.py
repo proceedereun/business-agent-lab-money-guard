@@ -292,7 +292,7 @@ class AskTest(unittest.TestCase):
     def test_a_run_in_which_the_script_never_ran_is_written_as_such(self):
         ask.ask(QUESTION, runner=lambda *a, **k: Done(stdout="총괄의 답\n"), environ={}, today=date(2026, 12, 12))
         line = self.lines()[0]
-        self.assertEqual({key: line[key] for key in ["날짜", "질문", "행동", "판단 스크립트를 돌린 횟수", "답"]}, {"날짜": "2026-12-12", "질문": QUESTION, "행동": [], "판단 스크립트를 돌린 횟수": 0, "답": "나왔다"})
+        self.assertEqual({key: line[key] for key in ["날짜", "질문", "행동", "판단 스크립트를 돌린 횟수", "답"]}, {"날짜": "2026-12-12", "질문": QUESTION, "행동": [], "판단 스크립트를 돌린 횟수": 0, "답": ask.NOT_CHOSEN})
 
     def test_a_failed_call_leaves_a_line_too_and_an_empty_question_leaves_none(self):
         with self.assertRaises(SystemExit):
@@ -313,9 +313,11 @@ class AskTest(unittest.TestCase):
     def test_prints_what_claude_code_printed(self):
         calls = []
 
+        inner = self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다."), answer="총괄의 답\n")
+
         def runner(command, **options):
             calls.append((command, options))
-            return Done(stdout="총괄의 답\n")
+            return inner(command, **options)
 
         self.assertEqual(ask.ask(QUESTION, runner=runner, environ={}), "총괄의 답\n")
         command, options = calls[0]
@@ -383,16 +385,15 @@ class HoleThreeNumbersInTheLastAnswerTest(AskTest):
         answer = ask.ask(QUESTION, runner=self.choosing(self.CALCULATED, answer="납부할 세액은 40만 8,140원이다.\n"), environ={}, today=date(2026, 12, 14))
         self.assertTrue(answer.startswith("세무사 확인 필요."))
 
-    def test_an_amount_without_any_run_of_the_script_is_stopped(self):
+    def test_an_amount_without_any_run_of_the_script_never_goes_out(self):
         answer = ask.ask(QUESTION, runner=lambda *a, **k: Done(stdout="세금은 408,140원이다.\n"), environ={}, today=date(2026, 12, 14))
-        self.assertTrue(answer.startswith("세무사 확인 필요."))
+        self.assertNotIn("408,140", answer)
         self.assertEqual(self.lines()[0]["걸린 금액"], ["408,140원"])
-        self.assertEqual([one[pending_items.PERSON] for one in pending_items.read(self.private)], [""], "관찰이 없으면 커밋되지 않는 자리에 둔다")
 
     def test_an_amount_that_is_only_in_the_question_is_stopped(self):
         """사용자가 정함 (2026-12-14): 질문에 적힌 금액을 답이 되풀이해도 걸리게 둔다."""
         question = "7억 5,000만원짜리 집을 사면 취득세가 얼마야?"
-        answer = ask.ask(question, runner=lambda *a, **k: Done(stdout="7억 5,000만원짜리 집이라고 하셨다.\n"), environ={}, today=date(2026, 12, 14))
+        answer = ask.ask(question, runner=self.choosing((A_CASE, stub.ASK_USER, "더 알아야 한다."), answer="7억 5,000만원짜리 집이라고 하셨다.\n<옮긴 글>\n"), environ={}, today=date(2026, 12, 14))
         self.assertTrue(answer.startswith("세무사 확인 필요."))
 
     def test_amounts_from_a_stopped_try_and_a_taken_one_are_both_from_the_script(self):
@@ -414,6 +415,45 @@ class HoleThreeNumbersInTheLastAnswerTest(AskTest):
         ]:
             with self.subTest(text=text):
                 self.assertEqual(ask.numbers_not_from_the_script(text, [script]), caught)
+
+
+class NoChoiceNoAnswerTest(AskTest):
+    """사용자가 정함 (2026-12-14): 총괄이 행동을 고르지 않고 쓴 답은 내보내지 않는다.
+
+    판단 스크립트를 한 번도 부르지 않은 경우와, 부르기는 했지만 받아들여진 행동이 없고 끝에도 닿지 않은 채로 답을 쓴 경우가 같다.
+    """
+
+    def assert_not_chosen(self, answer, ran):
+        self.assertEqual(answer, ask.NOT_CHOSEN_ANSWER + "\n")
+        self.assertTrue(answer.startswith("총괄이 행동을 고르지 않았다. 답을 만들지 않았다."))
+        self.assertNotIn("총괄이 지어낸 답", answer)
+        line = self.lines()[0]
+        self.assertEqual((line["답"], line["판단 스크립트를 돌린 횟수"], line["행동"]), (ask.NOT_CHOSEN, ran, []))
+
+    def test_an_answer_written_without_running_the_script_does_not_go_out(self):
+        answer = ask.ask(QUESTION, runner=lambda *a, **k: Done(stdout="총괄이 지어낸 답이다. 세금은 걱정하지 않아도 된다.\n"), environ={}, today=date(2026, 12, 14))
+        self.assert_not_chosen(answer, ran=0)
+        kept = pending_items.read(self.private)
+        self.assertEqual([(one[pending_items.PERSON], one[pending_items.KIND]) for one in kept], [("", pending_items.KIND_NOT_CHOSEN)], "관찰이 없으면 커밋되지 않는 자리에 둔다")
+        self.assertEqual(pending_items.read(self.pending), [])
+
+    def test_an_answer_written_after_only_stopped_tries_does_not_go_out(self):
+        runner = self.choosing((SEEN, stub.RUN_CALCULATION, "계산한다."), (SEEN, stub.NOT_THIS_TAX, "대상이 아니다."), answer="총괄이 지어낸 답이다.\n")
+        answer = ask.ask(QUESTION, runner=runner, environ={}, today=date(2026, 12, 14))
+        self.assert_not_chosen(answer, ran=2)
+        kept = pending_items.read(self.pending)
+        self.assertEqual([(one[pending_items.PERSON], one[pending_items.KIND]) for one in kept], [("오세린", pending_items.KIND_NOT_CHOSEN)])
+        self.assertFalse(kept[0][pending_items.ITEM].startswith("세무사 확인 필요"))
+
+    def test_an_answer_after_the_end_is_reached_goes_out(self):
+        tries = [(SEEN, stub.RUN_CALCULATION, "계산한다.")] * gate.TRIES
+        answer = ask.ask(QUESTION, runner=self.choosing(*tries), environ={}, today=date(2026, 12, 14))
+        self.assertIn(gate.END_ANSWER, answer)
+        self.assertEqual(self.lines()[0]["답"], "나왔다")
+
+    def test_an_answer_after_a_taken_choice_goes_out(self):
+        answer = ask.ask(QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 14))
+        self.assertIn(o.decide(SEEN)["답"], answer)
 
 
 class KeepThroughEnvironmentTest(unittest.TestCase):
