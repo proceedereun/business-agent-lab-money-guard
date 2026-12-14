@@ -30,6 +30,23 @@ DAY, PERSON, CASE, ITEM, ACTION = "날짜", "인물", "사례", "대기 항목",
 # 넘겨야 해서 넘긴 것, 조심스러운 선택, 다시 고르는 횟수의 끝, 금액 검사에 걸린 것을 이 칸으로 가른다. 그 전에 쌓인 항목에는 이 칸이 없다.
 KIND = "갈래"
 KIND_NOT_CHOSEN = "행동을 고르지 않음"  # 총괄이 행동을 고르지 않고 답을 써서 그 답을 내보내지 않았다 (ask.py)
+# 넘겨야 해서 넘긴 것과 섞지 않고 따로 세는 갈래 (사용자가 정함, 2026-12-14). 글이 "세무사 확인 필요"로 시작해도 주간 보고서의 "[세무사 확인]"에 넣지 않는다.
+# 앞의 둘은 choice_gate.KIND_END, ask.KIND_HELD 와 같은 글이다 (테스트가 본다).
+KINDS_APART = ["다시 고르는 횟수의 끝", "금액 검사에 걸림", KIND_NOT_CHOSEN]
+NO_KIND = "갈래 칸 없음"
+
+
+def is_apart(one):
+    return one.get(KIND) in KINDS_APART
+
+
+def count_by_kind(items):
+    """갈래마다 몇 건인지. 처음 나온 차례대로 [(갈래, 수)]."""
+    counted = {}
+    for one in items:
+        name = one.get(KIND) or NO_KIND
+        counted[name] = counted.get(name, 0) + 1
+    return list(counted.items())
 DONE_DAY = "끝난 날"  # 이 칸이 있으면 끝난 항목이다
 USAGE = "쓰는 법: python3 scripts/pending_items.py [done <인물> [항목 글의 일부] [YYYY-MM-DD]]"
 
@@ -84,7 +101,11 @@ def main(arguments, path=None, today=None):
     if not arguments:
         for one in read(path):
             state = f"끝남 ({one[DONE_DAY]})" if is_done(one) else "남아 있음"
-            print(f"[{state}] {one[PERSON]}: {one[ITEM]} (처음 적힌 날 {one[DAY]})")
+            kind = f", 갈래: {one[KIND]}" if one.get(KIND) else ""
+            print(f"[{state}] {one[PERSON]}: {one[ITEM]} (처음 적힌 날 {one[DAY]}{kind})")
+        still_open = [one for one in read(path) if not is_done(one)]
+        if any(one.get(KIND) for one in still_open):
+            print("남아 있는 항목의 갈래별 수: " + ", ".join(f"{name} {count}건" for name, count in count_by_kind(still_open)))
         return
     if arguments[0] != "done" or not 2 <= len(arguments) <= 4:
         sys.exit(USAGE)

@@ -470,6 +470,29 @@ class NoChoiceNoAnswerTest(AskTest):
         self.assertIn(o.decide(SEEN)["답"], answer)
 
 
+class PendingListShowsKindsTest(unittest.TestCase):
+    """사용자가 정함 (2026-12-14): 대기 항목을 볼 때도 갈래를 따로 센다."""
+
+    def test_the_list_shows_the_kind_of_each_item_and_counts_by_kind(self):
+        import io
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "pending.json"
+            day = date(2026, 12, 14)
+            pending_items.record(["세무사 확인 필요: 증여"], "오세린", "", stub.HAND_OFF, day, path)
+            pending_items.record([gate.END_ITEM], "김하늘", "A", stub.HAND_OFF, day, path, kind=gate.KIND_END)
+            pending_items.record([ask.HELD_ITEM], "박서연", "C", stub.HAND_OFF, day, path, kind=ask.KIND_HELD)
+            pending_items.record([ask.NOT_CHOSEN_ITEM], "한지호", "F", "", day, path, kind=pending_items.KIND_NOT_CHOSEN)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                pending_items.main([], path)
+        said = out.getvalue()
+        self.assertIn(f"김하늘: {gate.END_ITEM} (처음 적힌 날 2026-12-14, 갈래: {gate.KIND_END})", said)
+        self.assertIn("오세린: 세무사 확인 필요: 증여 (처음 적힌 날 2026-12-14)\n", said)
+        self.assertIn(f"남아 있는 항목의 갈래별 수: {pending_items.NO_KIND} 1건, {gate.KIND_END} 1건, {ask.KIND_HELD} 1건, {pending_items.KIND_NOT_CHOSEN} 1건", said)
+
+
 class KeepThroughEnvironmentTest(unittest.TestCase):
     """명령(ask.sh)으로 부르면 총괄이 옵션 없이 돌린 판단 스크립트가 대기 항목을 쌓는다."""
 

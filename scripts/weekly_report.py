@@ -54,6 +54,7 @@ NOTES_TITLE = "## 알아 둘 것"
 DETAILS_TITLE = "## 자세히"
 RECHECK = "다시 확인할 항목"
 HAND_OFF_START = "세무사 확인 필요"
+APART_TITLE = "총괄의 답이 나가지 않았거나 횟수의 끝에 닿은 것"  # 넘겨야 해서 넘긴 "[세무사 확인]"과 섞지 않는다 (사용자가 정함, 2026-12-14)
 WAITING = (verdicts.WAITING, verdicts.UNKNOWN)
 BASIS_TITLE = "연구·검토를 거치지 않은 근거"
 
@@ -281,7 +282,7 @@ def to_do(verdict_rows=None, basis=None, pending=None, weekly=None, home_facts=N
         items.append(item("교차 확인", f"주장 {', '.join(crossed)}", f"{', '.join(crossed)} ({bound}{said})", f"원문을 직접 본다 (저장소 밖 교차 확인에 기댄 주장 {count_word(len(crossed))}. 한 건으로 묶음{said})", details))
     handed = {}
     for one in pending:
-        if one[pending_items.ITEM].startswith(HAND_OFF_START) and not pending_items.is_done(one):
+        if one[pending_items.ITEM].startswith(HAND_OFF_START) and not pending_items.is_done(one) and not pending_items.is_apart(one):
             handed.setdefault(one[pending_items.PERSON], []).append(one)
     for person, found in handed.items():  # 인물 하나가 한 건이다. 넘기는 까닭이 여럿이면 한 줄에 나란히 적는다
         reasons = ", ".join(one[pending_items.ITEM].split(":", 1)[-1].strip() for one in found)
@@ -334,7 +335,12 @@ def notes(verdict_rows, basis, pending, weekly, home_facts):
         lines.append(f"- {name}: 규칙 문서에 올라간 주장 {len(one[tax.FROM_CLAIM])}개: " + ", ".join(one[tax.FROM_CLAIM]) + ". 규칙 문서의 검증 상태: " + one[tax.STATE_ROW].replace("**", "").split(".")[0] + ".")
     if home_facts[CROSS]:
         lines.append(f"- {HOME_NAME}: 저장소 밖 교차 확인 (사용자가 정함) 갈래의 주장 {len(home_facts[CROSS])}개: " + ", ".join(home_facts[CROSS]) + ". 최종 판정은 그대로이고 연구·검토를 통과한 규칙과 섞지 않는다. 판정 대기의 건수에 넣지 않고 한 건으로 묶었다.")
-    others = [one for one in pending if not one[pending_items.ITEM].startswith(HAND_OFF_START) and not pending_items.is_done(one)]
+    apart = [one for one in pending if pending_items.is_apart(one) and not pending_items.is_done(one)]
+    if apart:
+        counts = ", ".join(f"{kind} {sum(1 for one in apart if one[pending_items.KIND] == kind)}건" for kind in pending_items.KINDS_APART if any(one[pending_items.KIND] == kind for one in apart))
+        lines.append(f"- {APART_TITLE} (세무사 확인과 섞지 않고 갈래를 따로 센다. 할 일로 세지 않았다): {counts}.")
+        lines += [f"  - [{one[pending_items.KIND]}] {one[pending_items.PERSON]}: {one[pending_items.ITEM]}" for one in apart]
+    others = [one for one in pending if not one[pending_items.ITEM].startswith(HAND_OFF_START) and not pending_items.is_done(one) and not pending_items.is_apart(one)]
     if others:
         lines.append("- 총괄이 금액 없이 답한 것 (할 일로 세지 않았다):")
         lines += [f"  - {one[pending_items.PERSON]}: {one[pending_items.ITEM]}" for one in others]

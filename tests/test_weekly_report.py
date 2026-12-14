@@ -467,6 +467,34 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertNotIn("총괄이 금액 없이 답한 것", notes)
         self.assertNotIn("[세무사 확인]", less)
 
+    def test_answers_that_did_not_go_out_are_counted_apart_from_handing_off(self):
+        """사용자가 정함 (2026-12-14): 횟수의 끝, 금액 검사에 걸림, 행동을 고르지 않음은 "[세무사 확인]"과 섞지 않고 갈래를 따로 센다."""
+        import ask
+        import choice_gate as gate
+
+        self.assertEqual(pending_items.KINDS_APART, [gate.KIND_END, ask.KIND_HELD, pending_items.KIND_NOT_CHOSEN])
+        more = [
+            {"날짜": "2026-12-14", "인물": "김하늘", "사례": "A", "대기 항목": gate.END_ITEM, "행동": o.stub.HAND_OFF, "갈래": gate.KIND_END},
+            {"날짜": "2026-12-14", "인물": "박서연", "사례": "C", "대기 항목": ask.HELD_ITEM, "행동": o.stub.HAND_OFF, "갈래": ask.KIND_HELD},
+            {"날짜": "2026-12-14", "인물": "한지호", "사례": "F", "대기 항목": ask.HELD_ITEM, "행동": o.stub.HAND_OFF, "갈래": ask.KIND_HELD},
+            {"날짜": "2026-12-14", "인물": "이도현", "사례": "L", "대기 항목": ask.NOT_CHOSEN_ITEM, "행동": "", "갈래": pending_items.KIND_NOT_CHOSEN},
+        ]
+        text = report.render(pending=pending_items.read() + more, today=DAY)
+        self.assertEqual(count_in_first_line(text), count_in_first_line(self.text), "할 일의 수는 늘지 않는다")
+        handed = [line for line in numbered(text) if "[세무사 확인]" in line]
+        self.assertEqual(handed, [line for line in numbered(self.text) if "[세무사 확인]" in line])
+        for name in ["김하늘", "박서연", "한지호", "이도현"]:
+            self.assertFalse([line for line in handed if name in line])
+        notes = text.split(report.NOTES_TITLE)[1].split(report.DETAILS_TITLE)[0]
+        self.assertIn(f"{gate.KIND_END} 1건, {ask.KIND_HELD} 2건, {pending_items.KIND_NOT_CHOSEN} 1건", notes)
+        for one in more:
+            self.assertEqual(notes.count(f"  - [{one['갈래']}] {one['인물']}: {one['대기 항목']}"), 1)
+        asked = notes.split("총괄이 금액 없이 답한 것")[1].split("\n- ")[0]
+        self.assertNotIn(ask.NOT_CHOSEN_ITEM, asked)
+
+    def test_without_such_items_the_report_says_nothing_about_them(self):
+        self.assertNotIn(report.APART_TITLE, self.text)
+
     def test_basis_that_skipped_research_and_review_follows_the_verdicts_of_today(self):
         """사용자가 정함 (2026-12-12): 낡은 "[근거 확인]"은 지금 판정에 맞춘다. 판정 대기로 센 주장은 "[근거 확인]"에서 뺀다."""
         lines = [line for line in numbered(self.text) if "[근거 확인]" in line]
