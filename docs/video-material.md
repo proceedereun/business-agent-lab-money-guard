@@ -30,7 +30,7 @@
 | 5 | 2 | 틀린 주장 셋이 통과하지 못한다 | `python3 -m unittest -v tests.test_claims.WrongClaimsAnswerTest` | `test_none_of_the_three_passes_verification … ok`, `test_at_least_one_claim_passes_verification … ok`, `Ran 6 tests`, `OK` | 0.1초 |
 | 6 | 2 | 판정 파일 (스크립트가 쓴 표) | `awk -F'\|' '/^\| C[0-9]/{n[$5]++} END{for(k in n) print k, n[k]}' wiki/claims/overseas-stock-capital-gains-verdicts.md` 그리고 파일을 열어 연구 판정, 검토 판정, 최종 판정 칸을 보인다 | 통과 23, 탈락 4, 지난 기준 2, 판정 대기 2. 표에서 최종 판정이 탈락인 줄 | 0.1초 안 |
 | 7 | 3 | 세무사 확인으로 넘기는 답 | `scripts/ask.sh "배소윤의 질문: 취득세가 얼마나 나오는지 알고 싶습니다."` | 행동 "세무사 확인 필요로 넘김", 까닭(생애 처음), 금액이 없다 | 14초 (12월 12일에 두 번: 13초, 14초) |
-| 8 | 4 | 계산한 답 | `scripts/ask.sh "이도현의 2026년 주택 취득세는 얼마야?"` | 취득세율 1%, 취득세 4,500,000원, 지방교육세 450,000원, 농어촌특별세 비과세, 합계 4,950,000원. 금액 아래의 갈래와 표시 | 30초 |
+| 8 | 4 | 계산한 답 | `scripts/ask.sh "이도현의 2026년 주택 취득세는 얼마야?"` | 취득세율 1%, 취득세 4,500,000원, 지방교육세 450,000원, 농어촌특별세 비과세, 합계 4,950,000원. 금액 아래의 갈래와 표시 ("저장소 밖 교차 확인에 기댄 금액". "취득일보다 뒤에 시행된 판으로 확인함"은 12월 14일부터 붙지 않는다) | 30초 |
 | 9 | 4 | 분석 자료의 숫자가 8번과 같다 | `grep -n -A7 '이도현' wiki/reports/overseas-stock-analysis.md` (또는 파일을 열어 「이도현 (사례 L)」) | 같은 다섯 줄: 1%, 4,500,000원, 450,000원, 비과세, 4,950,000원 | 0.1초 안 |
 | 10 | 4 | 주간 보고서의 첫 화면 | `scripts/weekly.sh` 그리고 `head -40 wiki/reports/<그날 날짜>-weekly-report.md` | 첫 줄 "이번 주 내가 할 일 n건", 갈래마다 한 줄, "[판정 대기] 4건 — C16, C26, C43, C45", "[교차 확인] 1건 — C34, C37, C38, C39", 그 아래 표 「할 일마다의 까닭」 | 42초 (돌리지 않고 12월 12일의 파일만 열면 0.1초 안) |
 | 11 | 4 | 판정 대기가 빠짐없이 실리는지의 테스트 | `python3 -m unittest -v tests.test_analysis_report tests.test_weekly_report.WeeklyReportTest.test_every_claim_waiting_for_a_verdict_is_in_the_report_exactly_once` | `Ran 21 tests`, `OK` | 1.1초 |
