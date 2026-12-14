@@ -150,8 +150,8 @@ class HomeTaxPartTest(unittest.TestCase):
         self.assertIn("규칙 문서의 검증 상태: 일부 검증", self.head.split("주택 취득세 계산")[1])
         for kind in [home.VERIFIED, home.USER, home.OUTSIDE]:
             self.assertIn(f"[{kind}]", self.front.split("사례 L (")[1])
-        for mark in [home.OUTSIDE_MARK, home.LATE_MARK]:
-            self.assertIn(f"표시: {mark}", self.front)
+        self.assertIn(f"표시: {home.OUTSIDE_MARK}", self.front)
+        self.assertNotIn(home.LATE_MARK, self.front)  # 2026-12-14부터 이 표시가 붙은 사례가 없다 (규칙 문서의 「2026-12-13에 더한 확인」)
 
     def test_cases_o_and_p_are_in_the_back_part_without_an_amount(self):
         for case, word in [("O", "생애 처음"), ("P", "다주택")]:
