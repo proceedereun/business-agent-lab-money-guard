@@ -230,16 +230,25 @@ class OrchestratorAgentTest(unittest.TestCase):
     def test_does_not_carry_the_expected_answers_of_the_cases(self):
         import re
 
+        import choice_gate as gate
         import sample_person
 
-        people = [*sample_person.read_situation_people().values(), *sample_person.read_home_people().values()]
-        self.assertEqual(len(people), 11)
+        traded = {trade["person"] for trade in sample_person.read_trades()}  # 거래 표에만 있는 사례 A~F의 사람
+        people = {*sample_person.read_situation_people().values(), *sample_person.read_home_people().values(), *traded}
+        self.assertEqual(len(people), 17)
         for word in ["오세린", "윤태경", "강지우", "문가은", "서준호", "RSU", "기대하는 답", *people]:
             with self.subTest(word=word):
                 self.assertNotIn(word, self.body)
-        self.assertEqual(re.findall(r"사례 [A-Q]\b", self.body), [])
+        # 글자 뒤에 조사가 붙어도 찾는다 ("사례 G는"). 한글도 낱말 글자라 \\b 로는 놓친다
+        self.assertEqual(re.findall(r"사례 [A-Q](?![A-Za-z])", self.body), [])
         # 어떤 관찰에 어떤 행동이 나와야 하는지를 적지 않는다. 행동의 이름은 고를 목록의 그 줄에만 있다
         outside_the_list = "\n".join(line for line in self.body.splitlines() if not (line.startswith("- `") and " — " in line))
+        for action in gate.CHOICES:
+            # 거절의 이름만 목록 밖에 한 번 더 있다: 끝에 닿았을 때 스크립트가 무엇으로 닫는지를 알리는 줄이다
+            with self.subTest(action=action):
+                lines = [line for line in outside_the_list.splitlines() if action in line]
+                self.assertEqual(len(lines), 1 if action == gate.stub.DECLINE_TRADE_ADVICE else 0)
+                self.assertTrue(all("끝에 닿았다" in line for line in lines))
         for words in ["세무사 확인 필요로 넘", "대상이 아니라고 답", "450,000,000", "한 채 더", "이면 이 행동", "이런 관찰이면"]:
             with self.subTest(words=words):
                 self.assertNotIn(words, outside_the_list)
