@@ -204,6 +204,13 @@ class OrchestratorAgentTest(unittest.TestCase):
         for field in [self.o.JUDGMENT, self.o.PERSON, self.o.CASE, self.o.HOME_CASE]:
             self.assertIn(f'"{field}"', watching.split("숫자를 적지 않는다")[0].splitlines()[-1])
 
+    def test_says_what_the_script_does_since_december_15(self):
+        """사용자가 정함 (2026-12-15): 정의 파일을 바뀐 동작에 맞춘다. 어떤 관찰에 어떤 행동인지는 알려 주지 않는다."""
+        for words in ["까닭은 사용자의 화면에 나가지 않고 기록에만 남는다", "질문의 글자와 다르면 스크립트가 읽지 않는다", "권유를 구하는 질문은 끝에 닿아도 매매 권유 거절로 닫힌다", "넘겨야 할 사례에서는 금액이 없는 행동이라도 넘기는 것이 아니면 받지 않는다", "네가 쓴 글은 실리지 않는다"]:
+            with self.subTest(words=words):
+                self.assertIn(words, self.body)
+        self.assertNotIn("까닭에 숫자가 있으면 까닭은 그 줄에 실리지 않는다", self.body)
+
     def test_says_what_it_may_and_may_not_read(self):
         may, may_not = self.body.split("## 읽으면 안 되는 것")
         may_not = may_not.split("\n## ")[0]
