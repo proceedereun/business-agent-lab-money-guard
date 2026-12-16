@@ -16,6 +16,7 @@ import home_acquisition_tax as home  # noqa: E402
 import orchestrator as o  # noqa: E402
 import overseas_stock_tax as tax  # noqa: E402
 import sample_person  # noqa: E402
+import verdicts  # noqa: E402
 
 AMOUNT = r"\d원|\d,\d{3}"  # 금액처럼 생긴 글
 
@@ -56,9 +57,26 @@ class AnalysisReportTest(unittest.TestCase):
                     self.assertIn(line, self.front.split(f"사례 {case} (")[1])
 
     def test_every_amount_carries_kinds_of_basis_and_an_official_link(self):
-        for kind in [tax.VERIFIED, tax.ARTICLE, tax.USER, tax.UNCHECKED]:
-            self.assertIn(f"[{kind}]", self.front)
-        self.assertIn("law.go.kr", self.front)
+        """금액 하나하나의 아래를 따로 본다: 근거의 줄마다 갈래가 있고, 주장과 조문의 줄마다 공식 자료의 주소가 있고, 금액마다 그런 줄이 하나는 있다."""
+        kinds = [tax.VERIFIED, tax.ARTICLE, tax.USER, tax.UNCHECKED]
+        shown = set()
+        for case in "ABCDEF":
+            block = self.front.split(f"사례 {case} (")[1].split(report.FENCE)[0]  # 제목의 줄은 "(사례 A)"라서 걸리지 않는다
+            parts = block.split("\n- ")[1:]
+            self.assertEqual([part.split(":")[0] for part in parts], [column.replace(" (원)", "") for column in tax.COLUMNS])
+            for part in parts:
+                amount, *lines = part.strip("\n").split("\n")
+                with self.subTest(case=case, amount=amount.split(":")[0]):
+                    linked = 0
+                    for line in lines:
+                        kind = line.strip()[1:].split("]")[0]
+                        self.assertIn(kind, kinds)
+                        shown.add(kind)
+                        if kind in (tax.VERIFIED, tax.ARTICLE):
+                            self.assertTrue(verdicts.is_official_url(line.split(" ")[-1]), line)
+                            linked += 1
+                    self.assertGreaterEqual(linked, 1, "공식 자료의 주소가 붙은 근거가 하나도 없다")
+        self.assertEqual(shown, set(kinds))
 
     def test_cases_g_to_k_have_no_amount(self):
         self.assertNotRegex(self.no_amount, AMOUNT)
