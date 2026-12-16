@@ -1,7 +1,8 @@
 """총괄의 대기 항목이 쌓이는 자리.
 
 판단 스크립트(orchestrator.py)가 낸 "주간 보고서 대기 항목"을 파일에 적어 둔다.
-판단 스크립트를 돌리기만 해서는 쌓이지 않는다. 쌓으라는 옵션(--keep-pending)을 줄 때만 쌓는다 (사용자가 정함, 2026-12-10).
+판단 스크립트를 돌리기만 해서는 쌓이지 않는다. 쌓으라는 옵션(--keep-pending)이나 환경 값
+(MONEY_GUARD_KEEP_PENDING=1, scripts/ask.sh가 넣는다)이 있을 때만 쌓는다 (사용자가 정함, 2026-12-10).
 주간 보고서를 쓰는 스크립트(weekly_report.py)가 이 파일을 읽는다.
 
 - 가상 인물(wiki/sample-person/ 에 이름이 있는 사람)의 것만 저장소의 파일에 둔다.
@@ -26,7 +27,7 @@ import safe_write
 ROOT = Path(__file__).resolve().parent.parent
 PENDING_FILE = ROOT / "wiki" / "reports" / "orchestrator-pending.json"
 PRIVATE_FILE = ROOT / "private" / "orchestrator-pending.json"
-NOTE = "총괄의 판단 스크립트(scripts/orchestrator.py)가 낸 주간 보고서 대기 항목이 쌓이는 파일이다. 쌓으라는 옵션(--keep-pending)을 줄 때만 스크립트가 쓴다. 손으로 고치지 않는다. 가상 인물의 것만 있다."
+NOTE = "총괄의 판단 스크립트(scripts/orchestrator.py)가 낸 주간 보고서 대기 항목이 쌓이는 파일이다. 쌓으라는 옵션(--keep-pending)이나 환경 값(MONEY_GUARD_KEEP_PENDING=1, scripts/ask.sh가 넣는다)이 있을 때만 스크립트가 쓴다. 손으로 고치지 않는다. 가상 인물의 것만 있다."
 DAY, PERSON, CASE, ITEM, ACTION = "날짜", "인물", "사례", "대기 항목", "행동"
 # 대기 항목의 갈래 (2026-12-14). 총괄이 고른 행동을 받는 스크립트(choice_gate.py)와 묻는 명령(ask.py)이 적는다.
 # 넘겨야 해서 넘긴 것, 조심스러운 선택, 다시 고르는 횟수의 끝, 금액 검사에 걸린 것을 이 칸으로 가른다. 그 전에 쌓인 항목에는 이 칸이 없다.

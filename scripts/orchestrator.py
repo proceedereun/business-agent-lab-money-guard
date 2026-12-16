@@ -5,7 +5,8 @@
   (가) 질문과 상황 글을 읽고 관찰을 뽑는다.
   (나) 행동을 하나 골라 관찰, 까닭과 함께 이 스크립트에 넘긴다. 이 스크립트는 고르지 않는다.
        받을지 막을지만 정한다 (scripts/choice_gate.py: 막는 넷, 관찰 잠금, 다시 고르는 횟수).
-  (다) 이 스크립트가 낸 글을 답에 그대로 옮긴다. 숫자는 계산 스크립트가 낸 것이다.
+  (다) 받아들여지면 끝낸다. 답을 옮겨 쓰지 않는다. 사용자에게는 묻는 명령(scripts/ask.py)이 이 스크립트가 상태 파일에
+       적어 둔 글을 내보낸다. 총괄의 마지막 글은 나가지 않는다. 숫자는 계산 스크립트가 낸 것이다.
 
 아래의 decide 는 2026-12-13까지 행동을 고르던 함수다. 지우지 않고 채점표로 남겼다.
 같은 관찰에서 decide 가 고르는 행동을 실행마다 총괄이 고른 행동과 나란히 기록한다. 총괄에게는 보여 주지 않는다.
@@ -32,8 +33,8 @@ decide 가 행동을 고르는 함수는 순서 3번에서 만든 것(orchestrat
          (옛 모양. 채점표인 decide 가 고른 행동과 답을 낸다. scripts/ask.sh 의 실행에서는 받지 않는다)
          (JSON 자리에 - 를 적으면 표준 입력에서 읽는다)
          python3 scripts/orchestrator.py --keep-pending '<관찰을 적은 JSON>'
-         (이 옵션을 줄 때만 대기 항목을 파일에 쌓는다. 돌리기만 해서는 어떤 파일도 바뀌지 않는다)
-         총괄을 부르는 명령(scripts/ask.sh)은 옵션 대신 환경 값 MONEY_GUARD_KEEP_PENDING=1 을 넣어 같은 일을 시킨다.
+         (이 옵션이나 환경 값 MONEY_GUARD_KEEP_PENDING=1 이 있을 때만 대기 항목을 파일에 쌓는다. 돌리기만 해서는 어떤 파일도
+         바뀌지 않는다. 총괄을 부르는 명령(scripts/ask.sh)은 옵션 대신 그 환경 값을 넣는다)
 """
 
 import io
@@ -86,7 +87,7 @@ ALLOWED[HOME_DEAL] = [BOUGHT, SOLD, OTHER, UNKNOWN]
 ADDED_FIELDS = {TAX_KIND: UNKNOWN, HOME_DEAL: UNKNOWN, HOME_CASE: ""}
 FIELDS = OLD_FIELDS + list(ADDED_FIELDS)
 
-# 이 옵션을 줄 때만 대기 항목을 파일에 쌓는다 (사용자가 정함, 2026-12-10). 총괄의 정의 파일에 있는 명령에는 이 옵션이 없다
+# 이 옵션이나 아래의 환경 값이 있을 때만 대기 항목을 파일에 쌓는다 (사용자가 정함, 2026-12-10). 총괄의 정의 파일에 있는 명령에는 이 옵션이 없다
 KEEP_OPTION = "--keep-pending"
 # 총괄을 부르는 명령(scripts/ask.sh)이 넣는 환경 값. 값이 "1"이면 옵션을 준 것과 같다. 총괄은 정의 파일의 명령대로 옵션 없이 돌린다
 KEEP_ENV = "MONEY_GUARD_KEEP_PENDING"
