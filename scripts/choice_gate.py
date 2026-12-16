@@ -21,6 +21,8 @@
   나. 다시 고르는 횟수는 여기서 센다 (TRIES). 끝에 닿으면 "세무사 확인 필요"의 글을 내고 질문을 닫는다.
       행동 하나가 받아들여져도 질문을 닫는다. 닫힌 뒤에는 어떤 행동도 받지 않는다.
   상태 파일은 묻는 명령이 먼저 만든다 (start_session). 도중에 없어지거나 비거나 읽히지 않으면 새 질문으로 보지 않는다 (SessionLost).
+  관찰이 가리키는 사람은 질문에 있는 사람이어야 한다 (사용자가 정함, 2026-12-15). 묻는 명령이 상태 파일에 적어 둔 질문 글과 견준다 (check_named).
+  상태 파일에 질문 글이 없을 때, 곧 이 스크립트를 손으로 돌릴 때는 이 검사를 하지 않는다.
   UTF-8로 적을 수 없는 글자가 있는 글은 읽지 않는다. 그 글자 하나로 상태 파일이 비워졌고 잠금과 횟수가 풀렸다 (2026-12-15).
   (다. 사용자에게 나가는 글은 이 스크립트가 상태 파일에 적어 둔 글이다. scripts/ask.py 가 그것만 내보낸다.
       총괄의 마지막 글에 스크립트가 내지 않은 금액이 있었는지도 ask.py 가 보고 기록에 남긴다.)
@@ -45,6 +47,7 @@ import orchestrator as o
 import orchestrator_stub as stub
 import overseas_stock_tax as tax
 import safe_write
+import sample_person
 
 # --- 총괄이 넘기는 것의 칸 ---
 OBSERVED, CHOSEN, WHY = "관찰", "고른 행동", "까닭"
@@ -182,6 +185,27 @@ def _parse(text):
     except ValueError as problem:
         raise NotRead(f"관찰을 읽지 못했다. {problem}")
     return seen, action, why.strip()
+
+
+def check_named(seen, question):
+    """관찰의 인물과 사례가 질문에 있는 사람의 것인지 본다. 아니면 NotRead. 어느 이름이나 사례가 맞는지는 말하지 않는다.
+
+    질문 글이 "사례 A"처럼 사례를 글자로 가리키면 그 사례도 받는다. 표에 없는 사례 글자는 여기서 보지 않는다 (내역이 없는 것으로 본다).
+    질문 글이 없으면 (손으로 돌릴 때) 보지 않는다.
+    """
+    if not question:
+        return
+    problems = []
+    if seen[o.PERSON] and seen[o.PERSON] not in question:
+        problems.append(f"'{o.PERSON}' 칸의 글이 질문에 글자 그대로 있지 않다")
+    for field, rows in ((o.CASE, sample_person.read_trades()), (o.HOME_CASE, sample_person.read_home_purchases())):
+        case = seen[field]
+        owners = {row["person"] for row in rows if row["case"] == case}
+        pointed = case and re.search(rf"사례\s*{re.escape(case)}(?![A-Za-z0-9])", question)
+        if owners and not pointed and not any(owner in question for owner in owners):
+            problems.append(f"'{field}' 칸의 사례가 질문에 있는 사람의 것이 아니다")
+    if problems:
+        raise NotRead("; ".join(problems))
 
 
 def _state(seen, rules_file, home_rules_file):
@@ -335,6 +359,7 @@ def submit(text, session_file=None, rules_file=None, home_rules_file=None, pendi
 
     try:
         seen, action, why = _parse(text)
+        check_named(seen, session[QUESTION])
         state = _state(session[OBSERVED] or seen, rules_file, home_rules_file)
     except ValueError as problem:  # NotRead 와, 관찰의 사례가 그 인물의 것이 아닐 때의 ValueError
         session[SHAPE_COUNT] += 1
@@ -342,7 +367,7 @@ def submit(text, session_file=None, rules_file=None, home_rules_file=None, pendi
             return end("넘어온 것을 읽지 못한 횟수가 끝에 닿았다")
         made[RESULT] = NOT_READ
         lines.append(f"읽지 못했다. 답을 만들지 않았다. {problem}")
-        lines.append("모양만 고쳐 다시 넘긴다. 관찰의 내용은 바꾸지 않는다.")
+        lines.append("위에 적힌 칸만 고쳐 다시 넘긴다. 다른 칸의 내용은 바꾸지 않는다.")
         return finish()
     tried[CHOSEN], tried[WHY] = action, why
 

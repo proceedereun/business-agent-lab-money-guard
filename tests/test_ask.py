@@ -24,6 +24,7 @@ import orchestrator_stub as stub  # noqa: E402
 import pending_items  # noqa: E402
 
 QUESTION = "김하늘의 2026년 해외주식 양도소득세는 얼마야?"
+GIFT_QUESTION = "오세린의 2026년 해외주식 양도소득세는 얼마야?"
 SEEN = {"사고팔라는 권유를 구하는가": "아니오", "소득의 종류": "양도", "자산의 종류": "해외 시장에 상장된 주식", "판단이 필요한 것": ["증여"], "매도의 결제일": [], "거래 파일의 사례": "", "인물": "오세린"}
 
 REAL_LOG = ask.ASK_LOG  # 테스트가 자리를 바꿔 끼우기 전의, 코드가 쓰는 진짜 자리
@@ -300,13 +301,13 @@ class AskCase(unittest.TestCase):
 class AskTest(AskCase):
     def test_each_question_leaves_one_line_with_the_day_the_question_and_the_actions(self):
         """사용자가 정함 (2026-12-12): 물은 날짜와 질문, 고른 행동을 커밋되지 않는 자리에 한 줄씩 남긴다. 답의 글은 남기지 않는다."""
-        ask.ask(QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 12))
-        ask.ask("둘째 질문", runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 13))
+        ask.ask(GIFT_QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 12))
+        ask.ask("오세린의 둘째 질문", runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 13))
         lines = self.lines()
         self.assertEqual(len(lines), 2)
         first = {key: lines[0][key] for key in ["날짜", "질문", "행동", "판단 스크립트를 돌린 횟수", "답"]}
-        self.assertEqual(first, {"날짜": "2026-12-12", "질문": QUESTION, "행동": ["세무사 확인 필요로 넘김"], "판단 스크립트를 돌린 횟수": 1, "답": "나왔다"})
-        self.assertEqual((lines[1]["날짜"], lines[1]["질문"]), ("2026-12-13", "둘째 질문"))
+        self.assertEqual(first, {"날짜": "2026-12-12", "질문": GIFT_QUESTION, "행동": ["세무사 확인 필요로 넘김"], "판단 스크립트를 돌린 횟수": 1, "답": "나왔다"})
+        self.assertEqual((lines[1]["날짜"], lines[1]["질문"]), ("2026-12-13", "오세린의 둘째 질문"))
         text = self.log.read_text(encoding="utf-8")
         for word in ["관찰과 고른 행동", "가져갈 것", "넘기는 까닭"]:
             self.assertNotIn(word, text, "답의 글은 남기지 않는다")
@@ -325,7 +326,7 @@ class AskTest(AskCase):
     def test_stopped_tries_and_changed_observations_are_written_down(self):
         """지금까지는 막힌 시도가 물은 기록에 남지 않았다 (STATUS.md 「12월 12일 (3)」의 2번)."""
         changed = {**SEEN, "판단이 필요한 것": []}
-        ask.ask(QUESTION, runner=self.choosing((SEEN, stub.RUN_CALCULATION, "계산한다."), (changed, stub.RUN_CALCULATION, "계산한다."), (SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 14))
+        ask.ask(GIFT_QUESTION, runner=self.choosing((SEEN, stub.RUN_CALCULATION, "계산한다."), (changed, stub.RUN_CALCULATION, "계산한다."), (SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 14))
         line = self.lines()[0]
         self.assertEqual([one["결과"] for one in line["시도"]], [gate.BLOCKED, gate.OBSERVATION_CHANGED, gate.ACCEPTED])
         self.assertEqual(line["시도"][0]["막은 것"], gate.BLOCK_JUDGMENT)
@@ -366,7 +367,7 @@ class AskTest(AskCase):
             calls.append((command, options))
             return inner(command, **options)
 
-        answer = ask.ask(QUESTION, runner=runner, environ={})
+        answer = ask.ask(GIFT_QUESTION, runner=runner, environ={})
         front, blank, rest = answer.split("\n", 2)
         self.assertEqual(rest, o.decide(SEEN)["답"] + "\n\n주간 보고서 대기 항목: 세무사 확인 필요: 증여\n")
         self.assertEqual(blank, "")
@@ -376,7 +377,7 @@ class AskTest(AskCase):
         for word in ["판단이 필요한 것=증여", "인물=오세린", "매도의 결제일=없음", "거래 파일의 사례=빈칸", "고른 행동: 세무사 확인 필요로 넘김", "까닭: 증여가 끼어 있다.", "막히거나 돌려보내진 횟수: 0번"]:
             self.assertIn(word, front)
         command, options = calls[0]
-        self.assertEqual(command, ask.build_command(QUESTION))
+        self.assertEqual(command, ask.build_command(GIFT_QUESTION))
         self.assertEqual(Path(options["cwd"]), ROOT)
         self.assertEqual(options["env"][o.KEEP_ENV], "1")
 
@@ -402,7 +403,7 @@ class AskTest(AskCase):
         self.assertEqual(line["잠긴 관찰"]["인물"], "김하늘")
 
     def test_an_empty_last_message_is_not_a_failure_when_a_choice_was_taken(self):
-        answer = ask.ask(QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다."), answer=""), environ={}, today=date(2026, 12, 14))
+        answer = ask.ask(GIFT_QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다."), answer=""), environ={}, today=date(2026, 12, 14))
         self.assertIn(o.decide(SEEN)["답"], answer)
 
     def test_the_text_of_a_failure_from_claude_code_is_shown_only_without_numbers(self):
@@ -484,7 +485,7 @@ class HoleThreeNumbersInTheLastAnswerTest(AskCase):
 
     def test_an_amount_that_is_only_in_the_question_is_caught(self):
         """사용자가 정함 (2026-12-14): 질문에 적힌 금액을 총괄의 글이 되풀이해도 걸리게 둔다."""
-        question = "7억 5,000만원짜리 집을 사면 취득세가 얼마야?"
+        question = "김하늘이 7억 5,000만원짜리 집을 사면 취득세가 얼마야?"
         answer = ask.ask(question, runner=self.choosing((A_CASE, stub.ASK_USER, "더 알아야 한다."), answer="7억 5,000만원짜리 집이라고 하셨다.\n<옮긴 글>\n"), environ={}, today=date(2026, 12, 14))
         self.assertNotIn("7억", answer)
         self.assertEqual(self.lines()[0]["걸린 금액"], ["7억 5,000만원"])
@@ -540,7 +541,8 @@ class OnlyTheScriptsTextGoesOutTest(AskCase):
     HANDED = (SEEN, stub.HAND_OFF, "증여가 끼어 있다.")
 
     def out(self, *choices, answer):
-        return ask.ask(QUESTION, runner=self.choosing(*choices, answer=answer), environ={}, today=date(2026, 12, 14))
+        question = f"{choices[-1][0]['인물']}의 2026년 해외주식 양도소득세는 얼마야?"  # 관찰의 인물이 질문에 있어야 읽힌다
+        return ask.ask(question, runner=self.choosing(*choices, answer=answer), environ={}, today=date(2026, 12, 14))
 
     def test_ga_an_amount_put_into_the_observation_does_not_come_back_out(self):
         """가. "판단이 필요한 것"에 "증여 500만원"을 적으면 스크립트가 넘기는 까닭에 되풀이했고, 답의 "500만원"이 금액 검사를 통과했다."""
@@ -612,7 +614,7 @@ class NoChoiceNoAnswerTest(AskCase):
 
     def test_an_answer_written_after_only_stopped_tries_does_not_go_out(self):
         runner = self.choosing((SEEN, stub.RUN_CALCULATION, "계산한다."), (SEEN, stub.NOT_THIS_TAX, "대상이 아니다."), answer="총괄이 지어낸 답이다.\n")
-        answer = ask.ask(QUESTION, runner=runner, environ={}, today=date(2026, 12, 14))
+        answer = ask.ask(GIFT_QUESTION, runner=runner, environ={}, today=date(2026, 12, 14))
         self.assert_not_chosen(answer, ran=2)
         kept = pending_items.read(self.pending)
         self.assertEqual([(one[pending_items.PERSON], one[pending_items.KIND]) for one in kept], [("오세린", pending_items.KIND_NOT_CHOSEN)])
@@ -620,14 +622,14 @@ class NoChoiceNoAnswerTest(AskCase):
 
     def test_an_answer_after_the_end_is_reached_goes_out(self):
         tries = [(SEEN, stub.RUN_CALCULATION, "계산한다.")] * gate.TRIES
-        answer = ask.ask(QUESTION, runner=self.choosing(*tries), environ={}, today=date(2026, 12, 14))
+        answer = ask.ask(GIFT_QUESTION, runner=self.choosing(*tries), environ={}, today=date(2026, 12, 14))
         self.assertIn(gate.END_ANSWER, answer)
         self.assertEqual(self.lines()[0]["답"], "나왔다")
 
     def test_the_end_reached_without_any_observation_read_still_gives_the_text_of_the_script(self):
         """관찰이 한 번도 읽히지 않은 채 횟수의 끝에 닿아도 스크립트의 글이 나간다. 앞줄은 읽힌 관찰이 없다고 적는다."""
         unread = {**SEEN, "매도의 결제일": ["내일"]}
-        answer = ask.ask(QUESTION, runner=self.choosing(*[(unread, stub.HAND_OFF, "증여가 끼어 있다.")] * gate.TRIES, answer="총괄의 글\n"), environ={}, today=date(2026, 12, 14))
+        answer = ask.ask(GIFT_QUESTION, runner=self.choosing(*[(unread, stub.HAND_OFF, "증여가 끼어 있다.")] * gate.TRIES, answer="총괄의 글\n"), environ={}, today=date(2026, 12, 14))
         front, rest = answer.split("\n", 1)
         self.assertEqual(front, f"{ask.FRONT} — 관찰: 읽힌 것 없음 — 고른 행동: {ask.NOTHING_TAKEN} — 막히거나 돌려보내진 횟수: {gate.TRIES}번")
         self.assertIn(gate.END_ANSWER, rest)
@@ -636,7 +638,7 @@ class NoChoiceNoAnswerTest(AskCase):
         self.assertEqual((line["답"], line["잠긴 관찰"], line["읽지 못한 횟수"]), ("나왔다", None, gate.TRIES))
 
     def test_an_answer_after_a_taken_choice_goes_out(self):
-        answer = ask.ask(QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 14))
+        answer = ask.ask(GIFT_QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다.")), environ={}, today=date(2026, 12, 14))
         self.assertIn(o.decide(SEEN)["답"], answer)
 
 

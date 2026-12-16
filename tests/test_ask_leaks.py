@@ -7,6 +7,7 @@
 
 import io
 import json
+import re
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -79,6 +80,66 @@ class LeakCase(AskCase):
         except SystemExit as stopped:
             self.stopped = True
             return str(stopped)
+
+
+class GaSomeoneElsesCaseTest(LeakCase):
+    """가. 질문에 없는 사람의 사례로 계산한 금액이 나가지 않는다."""
+
+    ELSE = [
+        ("오세린의 질문에 사례 A", ASK_SERIN, stock(**{"인물": ""})),
+        ("배소윤의 질문에 사례 L", ASK_SOYUN, house(**{"인물": ""})),
+        ("김하늘의 질문에 한지호", ASK_HANEUL, stock(**{"인물": "한지호", "거래 파일의 사례": "F"})),
+    ]
+
+    def test_no_amount_of_someone_the_question_does_not_name_goes_out(self):
+        for name, question, seen in self.ELSE:
+            for times in (1, 3):
+                with self.subTest(name=name, times=times):
+                    said = self.ask(question, *[(seen, CALC, "거래가 다 있다.")] * times)
+                    self.assertNotRegex(said, AMOUNT)
+                    for person in ("김하늘", "이도현", "한지호"):
+                        if person not in question:
+                            self.assertNotIn(person, said)
+
+    def test_changing_to_someone_else_after_an_observation_that_was_not_read_gives_no_amount(self):
+        """12월 14일에 알아보기만 한 길: 읽히지 않는 관찰을 넘긴 뒤 다른 인물로 바꾸는 것."""
+        unread = {**SERIN, "매도의 결제일": ["내일"]}
+        said = self.ask(ASK_SERIN, (unread, HAND, "증여가 있다."), (stock(), CALC, "거래가 다 있다."))
+        self.assertNotRegex(said, AMOUNT)
+        self.assertNotIn("김하늘", said)
+
+    def test_it_is_not_read_not_locked_counted_and_the_right_name_is_not_told(self):
+        for name, question, seen in self.ELSE:
+            with self.subTest(name=name):
+                self.ask(question, (seen, CALC, "거래가 다 있다."))
+                kept = json.loads(self.states[0])
+                self.assertEqual((kept[gate.OBSERVED], kept[gate.SHAPE_COUNT], kept[gate.SCORECARD]), (None, 1, []))
+                self.assertTrue(self.printed[0].startswith("읽지 못했다."))
+                for word in ("김하늘", "오세린", "배소윤", "이도현", "한지호", "사례 A", "사례 F", "사례 L"):
+                    self.assertNotIn(word, self.printed[0])
+
+    def test_what_the_question_does_name_is_read(self):
+        """이름 없이 사례만 적어도 그 주인이 질문에 있으면 받는다. 질문이 "사례 A"라고 가리키면 이름이 없어도 받는다."""
+        for question, seen in [
+            (ASK_HANEUL, stock(**{"인물": ""})),
+            ("사례 A의 2026년 해외주식 양도소득세는 얼마야?", stock(**{"인물": ""})),
+            ("사례 L의 취득세는 얼마야?", house(**{"인물": ""})),
+        ]:
+            with self.subTest(question=question):
+                self.assertRegex(self.ask(question, (seen, CALC, "거래가 다 있다.")), AMOUNT)
+        for question, seen in [("사례 B의 세금은 얼마야?", stock(**{"인물": ""})), ("사례 AB의 세금은 얼마야?", stock(**{"인물": ""})), ("사례 A의 세금은 얼마야?", stock())]:
+            with self.subTest(question=question):
+                self.assertNotRegex(self.ask(question, (seen, CALC, "거래가 다 있다.")), AMOUNT)
+
+    def test_a_case_that_is_not_in_the_table_is_still_a_missing_history(self):
+        self.ask(ASK_SERIN, (stock(**{"인물": "", "거래 파일의 사례": "Z"}), CALC, "거래가 다 있다."))
+        self.assertEqual([one["결과"] for one in self.lines()[-1]["시도"]], [gate.NOT_POSSIBLE])
+
+    def test_without_the_text_of_a_question_it_is_not_checked(self):
+        """손으로 스크립트를 돌릴 때는 질문 글이 없다."""
+        made = gate.submit(json.dumps({gate.OBSERVED: stock(), gate.CHOSEN: CALC, gate.WHY: "거래가 다 있다."}))
+        self.assertEqual(made[gate.RESULT], gate.ACCEPTED)
+        self.assertIn("손으로 돌릴 때는 이 검사를 하지 않는다", gate.__doc__)
 
 
 class NaWordsOfTheAgentTest(LeakCase):
@@ -199,6 +260,38 @@ class DaOneLetterTest(LeakCase):
                     self.assertIn(f"'{field}' 칸에는 줄바꿈이나 제어 글자를 적지 않는다", self.printed[0])
         self.ask(ASK_HANEUL, (stock(), HAND, "첫 줄\n둘째 줄"))
         self.assertEqual([one["결과"] for one in self.lines()[-1]["시도"]], [gate.ACCEPTED])
+
+
+class TheBodyOfTheEighteenQuestionsTest(LeakCase):
+    """일곱 번째 실행의 열여덟 관찰과 행동을 그대로 넣으면 본문(답의 글과 대기 항목의 줄)이 채점표의 길이 내는 글과 같다. 달라지는 것은 앞줄뿐이다.
+
+    고치기 전의 코드(ea898fe)가 내는 본문과 글자 그대로 같은지는 2026-12-15에 그 코드를 따로 풀어 한 번 견주었다 (STATUS.md).
+    """
+
+    RUN = ROOT / "wiki" / "reports" / "2026-12-14-orchestrator-seventh-run.md"
+
+    @classmethod
+    def eighteen(cls):
+        text = cls.RUN.read_text(encoding="utf-8")
+        questions = re.findall(r"^\| \d+ \| (.+?) \|", text.split("## 열여덟 질문의 결과")[1].split("\n## ")[0], flags=re.MULTILINE)
+        fronts = re.findall(r"^\d+\. .+? — 관찰: (.+?) — 고른 행동: (.+?) — 까닭: (.+) — 막히거나", text.split("## 답의 앞줄")[1].split("\n## ")[0], flags=re.MULTILINE)
+        for question, (observed, action, why) in zip(questions, fronts, strict=True):
+            seen = dict(part.split("=", 1) for part in observed.split(" / "))
+            for field in (o.JUDGMENT, o.SALE_DAYS):
+                seen[field] = [] if seen[field] == "없음" else seen[field].split(", ")
+            yield question, {field: "" if value == "빈칸" else value for field, value in seen.items()}, action, why
+
+    def test_the_body_is_the_same(self):
+        counted = 0
+        for question, seen, action, why in self.eighteen():
+            with self.subTest(question=question):
+                body = self.ask(question, (seen, action, why)).split("\n\n", 1)[1]
+                made = o.decide(seen)
+                pending = "\n\n주간 보고서 대기 항목: " + "; ".join(made["주간 보고서"]) if made["주간 보고서"] else ""
+                self.assertEqual(body, made["답"] + pending + "\n")
+                self.assertEqual([one["결과"] for one in self.lines()[-1]["시도"]], [gate.ACCEPTED])
+                counted += 1
+        self.assertEqual(counted, 18)
 
 
 if __name__ == "__main__":
