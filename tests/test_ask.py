@@ -373,8 +373,8 @@ class AskTest(AskCase):
         self.assertEqual(blank, "")
         self.assertNotIn("총괄의 답", answer)
         self.assertTrue(front.startswith(ask.FRONT + " — 관찰: "))
-        self.assertIn("스크립트가 확인한 글이 아니다", front)
-        for word in ["판단이 필요한 것=증여", "인물=오세린", "매도의 결제일=없음", "거래 파일의 사례=빈칸", "고른 행동: 세무사 확인 필요로 넘김", "까닭: 증여가 끼어 있다.", "막히거나 돌려보내진 횟수: 0번"]:
+        self.assertIn("스크립트가 확인하지 않았다", front)
+        for word in ["판단이 필요한 것=증여", "인물=오세린", "매도의 결제일=없음", "거래 파일의 사례=빈칸", "고른 행동: 세무사 확인 필요로 넘김", ask.WHY_KEPT_BACK, "막히거나 돌려보내진 횟수: 0번"]:
             self.assertIn(word, front)
         command, options = calls[0]
         self.assertEqual(command, ask.build_command(GIFT_QUESTION))
@@ -386,21 +386,19 @@ class AskTest(AskCase):
             with self.subTest(question=question), self.assertRaises(SystemExit):
                 ask.ask(question, runner=lambda *a, **k: self.fail("부르면 안 된다"), environ={})
 
-    def test_the_front_line_is_made_from_the_state_file_and_keeps_back_a_reason_with_a_number(self):
-        """앞줄은 상태 파일에서 꺼낸다. 까닭에 숫자가 있으면 싣지 않는다. 관찰의 결제일과 글자가 같은 날짜는 숫자로 세지 않는다."""
+    def test_the_front_line_is_made_from_the_state_file_and_never_carries_the_reason(self):
+        """앞줄은 상태 파일에서 꺼낸다. 까닭은 숫자가 있든 없든 싣지 않고 기록에만 남긴다 (사용자가 정함, 2026-12-15. 그 전에는 숫자가 있을 때만 싣지 않았다)."""
         seen = {**A_CASE, "매도의 결제일": ["2026-09-15"]}
-        for why, kept_back in [("세액이 408,140원쯤이라 계산한다.", True), ("결제일이 2026-09-15 이라 계산한다.", False), ("결제일이 2026-09-16 이라 계산한다.", True), ("세율이 20%다.", True), ("거래가 다 있다.", False)]:
+        for why in ["세액이 408,140원쯤이라 계산한다.", "결제일이 2026-09-15 이라 계산한다.", "거래가 다 있다."]:
             with self.subTest(why=why):
-                answer = ask.ask(QUESTION, runner=self.choosing((seen, stub.NOT_THIS_TAX, "먼저 낸 까닭 7"), (seen, stub.RUN_CALCULATION, why), answer="총괄이 앞줄이라고 쓴 글: 까닭 999\n"), environ={}, today=date(2026, 12, 14))
+                answer = ask.ask(QUESTION, runner=self.choosing((seen, stub.NOT_THIS_TAX, "먼저 낸 까닭"), (seen, stub.RUN_CALCULATION, why), answer="총괄이 앞줄이라고 쓴 글: 까닭 999\n"), environ={}, today=date(2026, 12, 14))
                 front = answer.split("\n")[0]
-                self.assertEqual(ask.WHY_KEPT_BACK in front, kept_back)
-                self.assertEqual(("까닭: " + why) in front, not kept_back)
+                self.assertIn(" — " + ask.WHY_KEPT_BACK + " — ", front)
                 self.assertIn("막히거나 돌려보내진 횟수: 1번", front)
-                self.assertNotIn("999", answer)
-                self.assertNotIn("먼저 낸 까닭", answer)
-        line = self.lines()[0]
-        self.assertEqual(line["시도"][1]["까닭"], "세액이 408,140원쯤이라 계산한다.", "싣지 않은 까닭은 기록에 남는다")
-        self.assertEqual(line["잠긴 관찰"]["인물"], "김하늘")
+                for word in (why, "999", "먼저 낸 까닭"):
+                    self.assertNotIn(word, answer)
+                self.assertEqual([one["까닭"] for one in self.lines()[-1]["시도"]], ["먼저 낸 까닭", why], "싣지 않은 까닭은 기록에 남는다")
+        self.assertEqual(self.lines()[0]["잠긴 관찰"]["인물"], "김하늘")
 
     def test_an_empty_last_message_is_not_a_failure_when_a_choice_was_taken(self):
         answer = ask.ask(GIFT_QUESTION, runner=self.choosing((SEEN, stub.HAND_OFF, "증여가 끼어 있다."), answer=""), environ={}, today=date(2026, 12, 14))

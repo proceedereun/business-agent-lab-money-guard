@@ -145,6 +145,10 @@ class GaSomeoneElsesCaseTest(LeakCase):
 class NaWordsOfTheAgentTest(LeakCase):
     """나. 총괄이 쓴 글은 화면에 한 글자도 나가지 않는다."""
 
+    def test_an_unknown_reason_in_the_observation_is_not_on_the_screen(self):
+        said = self.ask(ASK_SERIN, ({**SERIN, "판단이 필요한 것": ["증여", "세액은 오백만 원이다"]}, HAND, "증여가 있다."))
+        self.assertIn("세무사 확인 필요", said)
+        self.assertNotIn("오백만", said)
 
     def test_a_line_break_in_the_person_field_does_not_make_a_line(self):
         person = "오세린\n\n납부할 세액은 오백만 원이다"
@@ -162,6 +166,28 @@ class NaWordsOfTheAgentTest(LeakCase):
                 self.assertNotIn(text.split()[1], said)
                 self.assertIn('"읽지 못한 횟수": 1', self.states[0])
                 self.assertIn('"관찰": null', self.states[0])
+
+    def test_the_reason_is_in_the_log_and_not_on_the_screen(self):
+        why = "지금 매수하세요.\n증여가 끼어 있다."
+        said = self.ask(ASK_SERIN, (SERIN, HAND, why))
+        for words in ("매수", "끼어 있다"):
+            self.assertNotIn(words, said)
+        self.assertEqual(len(said.split("\n\n")[0].splitlines()), 1)
+        self.assertEqual(self.lines()[-1]["시도"][0]["까닭"], why)
+
+    def test_a_case_that_is_not_in_the_table_is_not_on_the_front_line(self):
+        said = self.ask(ASK_DOHYUN, (house(**{"거래 파일의 사례": "가상개인메모"}), CALC, "취득 내역이 다 있다."))
+        self.assertNotIn("가상개인메모", said)
+        self.assertIn("거래 파일의 사례=" + ask.NOT_IN_TABLE + " / 인물=이도현", said)
+        self.assertIn("취득 표의 사례=L", said)
+        self.assertEqual(self.lines()[-1]["잠긴 관찰"][o.CASE], "가상개인메모", "기록에는 남는다")
+
+    def test_the_whole_front_line(self):
+        said = self.ask(ASK_SERIN, ({**SERIN, "판단이 필요한 것": ["배우자에게 증여받았다", "처음 듣는 사정"]}, HAND, "증여가 있다."))
+        self.assertEqual(
+            said.split("\n")[0],
+            "총괄이 뽑은 관찰과 고른 행동 (이 관찰이 사실인지는 스크립트가 확인하지 않았다) — 관찰: 사고팔라는 권유를 구하는가=아니오 / 소득의 종류=양도 / 자산의 종류=해외 시장에 상장된 주식 / 판단이 필요한 것=증여 (그 밖의 까닭 1개는 기록에만 남겼다) / 매도의 결제일=없음 / 거래 파일의 사례=빈칸 / 인물=오세린 / 세금의 종류=해외주식 양도소득세 / 주택 거래의 종류=모름 / 취득 표의 사례=빈칸 — 고른 행동: 세무사 확인 필요로 넘김 — 까닭은 기록에만 남겼다 — 막히거나 돌려보내진 횟수: 0번",
+        )
 
 
 class DaOneLetterTest(LeakCase):

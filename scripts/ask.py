@@ -17,8 +17,9 @@ API 키를 쓰지 않는다. 키가 환경에 있어도 Claude Code에 넘기지
   커밋되지 않는 자리(private/ask-log.jsonl)에 한 줄 남긴다. 답의 글은 남기지 않는다 (사용자가 정함, 2026-12-12).
 - 사용자에게 내보내는 글은 총괄(모델)이 쓴 글이 아니다 (사용자가 정함, 2026-12-14). 판단 스크립트가 상태 파일에 적어 둔
   "답에 옮길 글"과 대기 항목의 줄을 글자 그대로 내보낸다. 총괄이 마지막에 쓴 글은 한 글자도 내보내지 않는다.
-  그 앞에 한 줄을 붙인다: 총괄이 뽑은 관찰, 고른 행동, 까닭, 막힌 횟수. 상태 파일에서 꺼내 만든다. 총괄이 적은 것이고
-  스크립트가 확인한 글이 아니라고 그 줄에 적는다. 까닭에 숫자가 있으면 (관찰의 결제일과 글자가 같은 날짜는 빼고) 까닭을 싣지 않는다.
+  그 앞에 한 줄을 붙인다: 총괄이 뽑은 관찰, 고른 행동, 막힌 횟수. 상태 파일에서 꺼내되 스크립트가 정해 둔 값만 싣는다
+  (사용자가 정함, 2026-12-15). 총괄이 쓴 글은 이 줄에도 없다. 까닭은 기록에만 남긴다. 관찰과 행동은 총괄이 정한 것이고,
+  그 관찰이 사실인지는 스크립트가 확인하지 않았다고 그 줄에 적는다.
 - 총괄의 마지막 글에 든 금액(…원)과 쉼표가 든 수가 모두 그 실행에서 스크립트가 낸 글에 있었는지는 기록에 남긴다.
   없던 것이 있으면 대기 항목에도 올린다. 답은 스크립트의 글이 나가므로 그 때문에 답을 내보내지 않는 일은 없다.
   이 검사가 알아보지 못하는 것: 한글로 풀어 쓴 금액, 쉼표도 "원"도 없는 수(₩500000 같은 것), 퍼센트, 스크립트가 낸 수를 다른 뜻으로 쓴 것.
@@ -43,6 +44,7 @@ import orchestrator
 import orchestrator_stub as stub
 import pending_items
 import safe_write
+import sample_person
 import utf8
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,8 +60,9 @@ NOT_CHOSEN_ANSWER = "총괄이 행동을 고르지 않았다. 답을 만들지 �
 NOT_CHOSEN_ITEM = "행동을 고르지 않음: 총괄이 받아들여진 행동 없이 답을 써서 그 답을 내보내지 않았다"
 # 총괄의 마지막 글에 스크립트가 내지 않은 금액이 있었을 때의 대기 항목. 그 글은 나가지 않았다. 나간 것은 스크립트의 글이다.
 HELD_ITEM = "금액 검사에 걸림: 총괄의 마지막 글에 스크립트가 내지 않은 금액이 있었다. 그 글은 내보내지 않았고 스크립트의 글이 나갔다"
-# 답의 앞줄. 총괄이 적은 것을 상태 파일에서 꺼내 만든다. 스크립트가 확인한 글이 아니라는 것을 이 줄에 적는다.
-FRONT = "총괄이 적은 것 (스크립트가 확인한 글이 아니다)"
+# 답의 앞줄의 머리. 값은 스크립트가 정해 둔 것만 싣지만, 어느 값인지는 총괄이 정했다.
+FRONT = "총괄이 뽑은 관찰과 고른 행동 (이 관찰이 사실인지는 스크립트가 확인하지 않았다)"
+NOT_IN_TABLE = "표에 없는 글 (기록에만 남겼다)"
 WHY_KEPT_BACK = "까닭은 기록에만 남겼다"
 NOTHING_TAKEN = "받아들여진 것 없음"
 SAW_ORDERS = "지시처럼 보이는 글: 봤다"  # 총괄이 마지막 글에 이렇게 적었는지를 기록에 남긴다
@@ -129,29 +132,43 @@ def _keep(session, item, action, kind, today):
         orchestrator.keep_pending(seen, {"주간 보고서": [item], "행동": [(action, "")]}, today=today, kind=kind)
 
 
-def front_line(session):
-    """답의 앞줄: 총괄이 뽑은 관찰, 고른 행동, 까닭, 막힌 횟수. 상태 파일에서만 꺼낸다 (총괄의 마지막 글에서 꺼내지 않는다).
+def shown_observation(seen):
+    """잠긴 관찰을 앞줄에 실을 글로 바꾼다. 스크립트가 정해 둔 값만 싣는다. 총괄이 쓴 글은 되풀이하지 않는다.
 
-    까닭에 숫자가 있으면 까닭을 싣지 않는다. 관찰의 결제일과 글자가 같은 날짜는 숫자로 세지 않는다.
+    - 선택지가 정해진 칸과 결제일: 읽을 때 값과 모양을 이미 확인했다 (orchestrator.check_observations)
+    - 판단이 필요한 것: 스크립트가 아는 낱말만. 모르는 글은 개수만
+    - 사례 칸: 그 세금의 표에 있는 사례 글자일 때만
+    - 인물: 읽을 때 질문에 글자 그대로 있는지 확인한 이름이다 (choice_gate.check_named)
     """
+    tables = {
+        orchestrator.CASE: {row["case"] for row in sample_person.read_trades()},
+        orchestrator.HOME_CASE: {row["case"] for row in sample_person.read_home_purchases()},
+    }
+    shown = {
+        **{field: seen[field] for field in orchestrator.ALLOWED},
+        orchestrator.JUDGMENT: orchestrator.shown_judgment(seen[orchestrator.JUDGMENT]) or "없음",
+        orchestrator.SALE_DAYS: ", ".join(seen[orchestrator.SALE_DAYS]) or "없음",
+        orchestrator.PERSON: seen[orchestrator.PERSON] or "빈칸",
+        **{field: (seen[field] if seen[field] in table else NOT_IN_TABLE) if seen[field] else "빈칸" for field, table in tables.items()},
+    }
+    return " / ".join(f"{field}={shown[field]}" for field in orchestrator.FIELDS)
+
+
+def front_line(session):
+    """답의 앞줄: 총괄이 뽑은 관찰, 고른 행동, 막힌 횟수. 상태 파일에서만 꺼낸다. 줄바꿈 없는 한 줄이다. 까닭은 싣지 않는다."""
     seen, tries = session[gate.OBSERVED], session[gate.TRIED]
     taken = [one for one in tries if one[gate.RESULT] == gate.ACCEPTED]
-    shown = lambda value: (", ".join(value) or "없음") if isinstance(value, list) else (value or "빈칸")  # noqa: E731
     # 관찰이 한 번도 읽히지 않은 채 횟수의 끝에 닿을 수 있다. 그때는 잠긴 관찰이 없다
-    parts = ["관찰: " + (" / ".join(f"{field}={shown(seen[field])}" for field in orchestrator.FIELDS) if seen else "읽힌 것 없음")]
+    parts = [FRONT, "관찰: " + (shown_observation(seen) if seen else "읽힌 것 없음")]
     parts.append("고른 행동: " + (taken[-1][gate.CHOSEN] if taken else NOTHING_TAKEN))
     if taken:
-        why = " ".join(taken[-1][gate.WHY].split())
-        left = why
-        for day in seen[orchestrator.SALE_DAYS]:  # 받아들여진 행동이 있으면 잠긴 관찰도 있다
-            left = left.replace(day, "")
-        parts.append(WHY_KEPT_BACK if re.search(r"\d", left) else "까닭: " + why)
+        parts.append(WHY_KEPT_BACK)
     parts.append(f"막히거나 돌려보내진 횟수: {len(tries) - len(taken)}번")
-    return f"{FRONT} — " + " — ".join(parts)
+    return " ".join(" — ".join(parts).split())
 
 
 def what_goes_out(session):
-    """사용자에게 내보내는 글. 앞줄, 판단 스크립트가 상태 파일에 적어 둔 "답에 옮길 글", 대기 항목의 줄. 총괄의 마지막 글은 쓰지 않는다."""
+    """사용자에게 내보내는 글. 앞줄(스크립트가 정해 둔 값만 싣는다), 판단 스크립트가 상태 파일에 적어 둔 "답에 옮길 글", 대기 항목의 줄. 총괄의 마지막 글은 쓰지 않는다."""
     lines = [front_line(session), "", session[gate.LAST_ANSWER]]
     if session[gate.SHOWN_PENDING]:
         lines += ["", "주간 보고서 대기 항목: " + "; ".join(session[gate.SHOWN_PENDING])]
