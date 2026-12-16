@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import expected_values as ev  # noqa: E402
 import home_acquisition_tax  # noqa: E402
 import overseas_stock_tax  # noqa: E402
+import verdicts  # noqa: E402
 
 
 class ReadAmountTest(unittest.TestCase):
@@ -68,7 +69,10 @@ class OverseasStockExpectedValuesTest(unittest.TestCase):
             self.assertIsNotNone(amount, f"사례 {case}의 {column} 칸이 수가 아니다")
         self.assertGreaterEqual(amounts["과세표준 (원)"], 0)
         self.assertGreaterEqual(amounts["산출세액 (원)"], 0)
-        self.assertIn("http", row[ev.LINK_COLUMN], f"사례 {case}에 출처 링크가 없다")
+        links = row[ev.LINK_COLUMN].split()
+        self.assertTrue(links, f"사례 {case}에 출처 링크가 없다")
+        for link in links:
+            self.assertTrue(verdicts.is_official_url(link), f"사례 {case}의 출처가 법제처나 국세청의 주소가 아니다")
 
     def test_case_a(self):
         self.check_case("A")
