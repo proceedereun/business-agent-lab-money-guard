@@ -95,7 +95,11 @@ TRIED, TAKEN, SCORECARD, CAUTIOUS = "시도", "받아들여진 행동", "채점�
 COULD, COULD_COUNT = "받아들여질 수 있던 행동", "받아들여질 수 있던 행동의 수"
 STOPPED_COUNT, REASON_COUNT, SHAPE_COUNT = "막힌 횟수", "까닭의 낱말 검사에 걸린 횟수", "읽지 못한 횟수"
 CHANGED_FIELDS, IS_CLOSED, ENDED_BY, PRINTED, LAST_ANSWER = "바꾸려 한 관찰의 칸", "닫힘", "끝난 까닭", "스크립트가 낸 글", "답에 옮길 글"
-SHOWN_PENDING = "답에 붙일 대기 항목"  # 묻는 명령(ask.py)이 답의 글 뒤에 붙여 내보낸다
+SHOWN_PENDING = "답에 붙일 대기 항목의 줄"  # 묻는 명령(ask.py)이 답의 글 뒤에 붙여 내보낸다
+# 대기 항목의 줄의 머리. 저장소의 대기 항목 파일에 오를 때만 주간 보고서의 이름으로 내보낸다 (사용자가 정함, 2026-12-15)
+IN_REPORT = "주간 보고서 대기 항목"
+NOT_IN_REPORT = "대기 항목 (커밋되지 않는 자리에만 적었다. 주간 보고서에는 실리지 않는다)"
+NOT_KEPT = "대기 항목 (쌓으라는 옵션이 없어 파일에 적지 않았다)"
 
 # --- 대기 항목의 갈래 (pending_items.KIND 칸). 넘겨야 해서 넘긴 것과 그 밖의 것을 가를 수 있게 한다 (사용자가 정함, 2026-12-14) ---
 KIND_HAND_OFF = "넘겨야 해서 넘김"
@@ -141,7 +145,7 @@ class SessionLost(Exception):
 
 
 def new_session(question=""):
-    return {QUESTION: question, OBSERVED: None, TRIED: [], TAKEN: [], SCORECARD: [], CAUTIOUS: False, COULD: [], COULD_COUNT: 0, STOPPED_COUNT: 0, REASON_COUNT: 0, SHAPE_COUNT: 0, IS_CLOSED: False, ENDED_BY: "", PRINTED: [], LAST_ANSWER: "", SHOWN_PENDING: []}
+    return {QUESTION: question, OBSERVED: None, TRIED: [], TAKEN: [], SCORECARD: [], CAUTIOUS: False, COULD: [], COULD_COUNT: 0, STOPPED_COUNT: 0, REASON_COUNT: 0, SHAPE_COUNT: 0, IS_CLOSED: False, ENDED_BY: "", PRINTED: [], LAST_ANSWER: "", SHOWN_PENDING: ""}
 
 
 def start_session(path, question=""):
@@ -317,10 +321,18 @@ def _carry_out(action, state):
     return steps, answer, list(state["pending_for_report"]), kind
 
 
-def _show_answer(lines, answer, pending):
+def _pending_line(seen, items, keep):
+    """화면에 낼 대기 항목의 줄. 실제로 적는 자리에 맞는 머리를 붙인다. 항목이 없으면 빈 글."""
+    if not items:
+        return ""
+    start = NOT_KEPT if not keep else IN_REPORT if seen is not None and o.goes_to_the_report(seen) else NOT_IN_REPORT
+    return f"{start}: " + "; ".join(items)
+
+
+def _show_answer(lines, answer, pending_line):
     lines += [o.ANSWER_START, answer, o.ANSWER_END]
-    if pending:
-        lines.append("주간 보고서 대기 항목: " + "; ".join(pending))
+    if pending_line:
+        lines.append(pending_line)
 
 
 def submit(text, session_file=None, rules_file=None, home_rules_file=None, pending_file=None, private_file=None, today=None, keep=False):
@@ -349,9 +361,9 @@ def submit(text, session_file=None, rules_file=None, home_rules_file=None, pendi
         advice = asks_trade_advice(session[OBSERVED])
         answer, item, action = (declining_answer(), END_ITEM_ADVICE, stub.DECLINE_TRADE_ADVICE) if advice else (END_ANSWER, END_ITEM, stub.HAND_OFF)
         made[RESULT], made[ANSWER], made[PENDING] = END_REACHED, answer, [item]
-        session[IS_CLOSED], session[ENDED_BY], session[LAST_ANSWER], session[SHOWN_PENDING] = True, why, answer, list(made[PENDING])
+        session[IS_CLOSED], session[ENDED_BY], session[LAST_ANSWER], session[SHOWN_PENDING] = True, why, answer, _pending_line(session[OBSERVED], made[PENDING], keep)
         lines.append(f"{END_REACHED}: {why}. 이 질문에서는 다른 행동을 받지 않는다. 아래 글을 답에 옮긴다.")
-        _show_answer(lines, answer, made[PENDING])
+        _show_answer(lines, answer, session[SHOWN_PENDING])
         if keep:
             _keep(session[OBSERVED], made[PENDING], action, KIND_END, pending_file, private_file, today)
         return finish()
@@ -423,9 +435,9 @@ def submit(text, session_file=None, rules_file=None, home_rules_file=None, pendi
         pending = [f"{KIND_CAUTIOUS}: {item}" for item in shown]
         pending_kind = KIND_CAUTIOUS
     made[RESULT], made[ANSWER], made[PENDING] = ACCEPTED, answer, pending
-    session[TAKEN], session[CAUTIOUS], session[IS_CLOSED], session[ENDED_BY], session[LAST_ANSWER], session[SHOWN_PENDING] = steps, cautious, True, ACCEPTED, answer, list(shown)
+    session[TAKEN], session[CAUTIOUS], session[IS_CLOSED], session[ENDED_BY], session[LAST_ANSWER], session[SHOWN_PENDING] = steps, cautious, True, ACCEPTED, answer, _pending_line(session[OBSERVED], shown, keep)
     lines.append(f"{ACCEPTED}: {action}")
-    _show_answer(lines, answer, shown)
+    _show_answer(lines, answer, session[SHOWN_PENDING])
     if keep:
         _keep(session[OBSERVED], pending, steps[-1], pending_kind, pending_file, private_file, today)
     return finish()

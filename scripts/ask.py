@@ -171,7 +171,7 @@ def what_goes_out(session):
     """사용자에게 내보내는 글. 앞줄(스크립트가 정해 둔 값만 싣는다), 판단 스크립트가 상태 파일에 적어 둔 "답에 옮길 글", 대기 항목의 줄. 총괄의 마지막 글은 쓰지 않는다."""
     lines = [front_line(session), "", session[gate.LAST_ANSWER]]
     if session[gate.SHOWN_PENDING]:
-        lines += ["", "주간 보고서 대기 항목: " + "; ".join(session[gate.SHOWN_PENDING])]
+        lines += ["", session[gate.SHOWN_PENDING]]
     return "\n".join(lines) + "\n"
 
 

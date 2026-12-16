@@ -667,10 +667,10 @@ class NothingTheAgentWroteComesBackTest(GateCase):
         result = self.choose(GIFT, stub.HAND_OFF)
         kept = gate.read_session(self.session)
         self.assertEqual(kept[gate.LAST_ANSWER], result[gate.ANSWER])
-        self.assertEqual(kept[gate.SHOWN_PENDING], ["세무사 확인 필요: 증여"])
+        self.assertEqual(kept[gate.SHOWN_PENDING], gate.IN_REPORT + ": 세무사 확인 필요: 증여")
         self.new_question()
         self.choose(stock(), stub.HAND_OFF)
-        self.assertEqual(gate.read_session(self.session)[gate.SHOWN_PENDING], [stub.HAND_OFF + " (스크립트의 판정 기준에는 넘길 까닭이 걸리지 않았다)"], "화면에 낸 것과 같다. 조심스러운 선택이라는 말은 붙지 않는다")
+        self.assertEqual(gate.read_session(self.session)[gate.SHOWN_PENDING], gate.IN_REPORT + ": " + stub.HAND_OFF + " (스크립트의 판정 기준에는 넘길 까닭이 걸리지 않았다)", "화면에 낸 것과 같다. 조심스러운 선택이라는 말은 붙지 않는다")
 
 
 class ReasonWordsTest(GateCase):

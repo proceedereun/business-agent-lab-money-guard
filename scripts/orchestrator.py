@@ -553,6 +553,25 @@ def decide(seen, rules_file=None, trades=None, max_steps=10, situations=None, ho
     raise RuntimeError("행동이 끝나지 않는다")
 
 
+def goes_to_the_report(seen):
+    """이 관찰의 대기 항목이 저장소의 대기 항목 파일에 오르는가. 가상 인물의 것만 오른다. 그 밖의 것은 커밋되지 않는 자리로 간다."""
+    seen = fill(seen)
+    if seen[PERSON]:
+        return not person_not_found(seen)
+    return seen[CASE] in {trade["case"] for trade in sample_person.read_trades()} or seen[HOME_CASE] in {purchase["case"] for purchase in sample_person.read_home_purchases()}
+
+
+def case_to_write_down(seen):
+    """대기 항목의 "사례" 칸에 적을 글자. 그 질문의 세금의 표에 있는 사례 글자가 아니면 빈칸이다 (사용자가 정함, 2026-12-15)."""
+    seen = fill(seen)
+    which = which_tax(seen, find_person(seen[PERSON]))
+    if which == OVERSEAS_TAX and seen[CASE] in {trade["case"] for trade in sample_person.read_trades()}:
+        return seen[CASE]
+    if which == HOME_TAX and seen[HOME_CASE] in {purchase["case"] for purchase in sample_person.read_home_purchases()}:
+        return seen[HOME_CASE]
+    return ""
+
+
 def keep_pending(seen, result, pending_file=None, private_file=None, today=None, kind=None):
     """스크립트가 낸 대기 항목을 파일에 적어 둔다. 가상 인물의 것만 저장소의 파일에 둔다.
 
@@ -561,15 +580,8 @@ def keep_pending(seen, result, pending_file=None, private_file=None, today=None,
     """
     if not result["주간 보고서"]:
         return
-    seen = fill(seen)
-    trades, purchases = sample_person.read_trades(), sample_person.read_home_purchases()
-    case = seen[CASE] or seen[HOME_CASE]
-    if seen[PERSON]:
-        sample = not person_not_found(seen, trades, purchases=purchases)
-    else:
-        sample = seen[CASE] in {trade["case"] for trade in trades} or seen[HOME_CASE] in {purchase["case"] for purchase in purchases}
-    path = (pending_file or pending_items.PENDING_FILE) if sample else (private_file or pending_items.PRIVATE_FILE)
-    pending_items.record(result["주간 보고서"], seen[PERSON], case, result["행동"][-1][0], today or date.today(), path, kind=kind)
+    path = (pending_file or pending_items.PENDING_FILE) if goes_to_the_report(seen) else (private_file or pending_items.PRIVATE_FILE)
+    pending_items.record(result["주간 보고서"], seen[PERSON], case_to_write_down(seen), result["행동"][-1][0], today or date.today(), path, kind=kind)
 
 
 def _is_a_choice(text):

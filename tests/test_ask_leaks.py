@@ -304,6 +304,48 @@ class RaOnlyHandingOffTest(LeakCase):
                 self.assertIn("세무사 확인 필요. 답을 만들지 않았다.", said)
 
 
+class MaTextInTheCaseFieldTest(LeakCase):
+    """마. 사례 칸의 글이 저장소의 대기 항목 파일에 적히지 않는다."""
+
+    def test_a_case_that_is_not_in_the_table_is_not_written_down(self):
+        self.ask(ASK_DOHYUN, (house(**{"거래 파일의 사례": "가상개인메모"}), HAND, "조심해서 넘긴다."))
+        kept = self.pending.read_text(encoding="utf-8")
+        self.assertIn("이도현", kept)
+        self.assertNotIn("가상개인메모", kept)
+
+    def test_only_a_case_of_the_table_of_its_tax_is_written_down(self):
+        for question, seen, case in [
+            (ASK_DOHYUN, house(), "L"),
+            (ASK_DOHYUN, house(**{"거래 파일의 사례": "가상개인메모"}), "L"),
+            (ASK_HANEUL, stock(), "A"),
+            (ASK_HANEUL, stock(**{"취득 표의 사례": "가상개인메모"}), "A"),
+            (ASK_HANEUL, stock(**{"거래 파일의 사례": "", "취득 표의 사례": "가상개인메모"}), ""),
+            (ASK_DOHYUN + " 사례 A도 궁금해.", house(**{"거래 파일의 사례": "A", "취득 표의 사례": ""}), ""),
+        ]:
+            with self.subTest(case=case, question=question):
+                self.pending.unlink(missing_ok=True)
+                self.ask(question, (seen, HAND, "조심해서 넘긴다."))
+                self.assertEqual([one[pending_items.CASE] for one in pending_items.read(self.pending)], [case])
+
+    def test_the_line_on_the_screen_says_where_the_item_really_went(self):
+        """주간 보고서의 이름은 저장소의 대기 항목 파일에 실제로 올랐을 때만 붙는다."""
+        nobody = stock(**{"인물": "", "거래 파일의 사례": ""})
+        unread = {**SERIN, "매도의 결제일": ["내일"]}
+        for name, question, steps, in_repository in [
+            ("가상 인물", ASK_SERIN, [(SERIN, HAND, "증여가 있다.")], True),
+            ("자료에 없는 사람", "홍길동의 양도소득세는 얼마야?", [({**nobody, "인물": "홍길동"}, HAND, "조심한다.")], False),
+            ("이름 없는 질문", "양도소득세는 얼마야?", [(nobody, HAND, "조심한다.")], False),
+            ("관찰이 읽히지 않고 끝에 닿음", ASK_SERIN, [(unread, HAND, "증여가 있다.")] * 3, False),
+        ]:
+            with self.subTest(name=name):
+                self.pending.unlink(missing_ok=True)
+                self.private.unlink(missing_ok=True)
+                line = self.ask(question, *steps).rstrip("\n").split("\n")[-1]
+                self.assertEqual((len(pending_items.read(self.pending)), len(pending_items.read(self.private))), (1, 0) if in_repository else (0, 1))
+                self.assertTrue(line.startswith((gate.IN_REPORT if in_repository else gate.NOT_IN_REPORT) + ": "), line)
+                self.assertEqual("주간 보고서에는 실리지 않는다" in line, not in_repository)
+
+
 class TheBodyOfTheEighteenQuestionsTest(LeakCase):
     """일곱 번째 실행의 열여덟 관찰과 행동을 그대로 넣으면 본문(답의 글과 대기 항목의 줄)이 채점표의 길이 내는 글과 같다. 달라지는 것은 앞줄뿐이다.
 
