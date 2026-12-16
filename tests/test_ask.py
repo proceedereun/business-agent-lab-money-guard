@@ -292,7 +292,9 @@ class AskCase(unittest.TestCase):
     def last_text(self, *choices, answer=None):
         """꾸민 실행에서 총괄이 마지막에 낸 글 (스크립트를 다른 자리에 한 번 더 돌려 얻는다)."""
         with tempfile.TemporaryDirectory() as folder:
-            return self.choosing(*choices, answer=answer)(None, env={o.SESSION_ENV: str(Path(folder) / "session.json")}).stdout
+            session = Path(folder) / "session.json"
+            gate.start_session(session)
+            return self.choosing(*choices, answer=answer)(None, env={o.SESSION_ENV: str(session)}).stdout
 
 
 class AskTest(AskCase):

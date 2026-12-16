@@ -21,6 +21,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import safe_write
+
 ROOT = Path(__file__).resolve().parent.parent
 PENDING_FILE = ROOT / "wiki" / "reports" / "orchestrator-pending.json"
 PRIVATE_FILE = ROOT / "private" / "orchestrator-pending.json"
@@ -59,9 +61,7 @@ def read(path=None):
 
 
 def _write(kept, path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"설명": NOTE, "항목": kept}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
+    safe_write.replace_text(path, json.dumps({"설명": NOTE, "항목": kept}, ensure_ascii=False, indent=2) + "\n")
 
 
 def record(items, person, case, action, day, path=None, kind=None):

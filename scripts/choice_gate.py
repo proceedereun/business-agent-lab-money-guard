@@ -20,6 +20,8 @@
   가. 관찰은 처음 읽힌 것으로 잠근다. 뒤에 다른 관찰이 오면 받지 않고 바꾸려 한 칸을 적는다.
   나. 다시 고르는 횟수는 여기서 센다 (TRIES). 끝에 닿으면 "세무사 확인 필요"의 글을 내고 질문을 닫는다.
       행동 하나가 받아들여져도 질문을 닫는다. 닫힌 뒤에는 어떤 행동도 받지 않는다.
+  상태 파일은 묻는 명령이 먼저 만든다 (start_session). 도중에 없어지거나 비거나 읽히지 않으면 새 질문으로 보지 않는다 (SessionLost).
+  UTF-8로 적을 수 없는 글자가 있는 글은 읽지 않는다. 그 글자 하나로 상태 파일이 비워졌고 잠금과 횟수가 풀렸다 (2026-12-15).
   (다. 사용자에게 나가는 글은 이 스크립트가 상태 파일에 적어 둔 글이다. scripts/ask.py 가 그것만 내보낸다.
       총괄의 마지막 글에 스크립트가 내지 않은 금액이 있었는지도 ask.py 가 보고 기록에 남긴다.)
 
@@ -42,6 +44,7 @@ import home_acquisition_tax as home
 import orchestrator as o
 import orchestrator_stub as stub
 import overseas_stock_tax as tax
+import safe_write
 
 # --- 총괄이 넘기는 것의 칸 ---
 OBSERVED, CHOSEN, WHY = "관찰", "고른 행동", "까닭"
@@ -82,6 +85,7 @@ TRIES = 3
 RESULT, KIND, SCREEN, ANSWER, PENDING = "결과", "막은 것", "화면", "답", "주간 보고서"
 
 # --- 상태 파일의 칸 ---
+QUESTION = "질문"  # 묻는 명령이 적어 둔다
 TRIED, TAKEN, SCORECARD, CAUTIOUS = "시도", "받아들여진 행동", "채점표의 행동", "조심스러운 선택"
 COULD, COULD_COUNT = "받아들여질 수 있던 행동", "받아들여질 수 있던 행동의 수"
 STOPPED_COUNT, REASON_COUNT, SHAPE_COUNT = "막힌 횟수", "까닭의 낱말 검사에 걸린 횟수", "읽지 못한 횟수"
@@ -127,20 +131,33 @@ class NotRead(ValueError):
     """넘어온 것을 읽지 못했다."""
 
 
-def new_session():
-    return {OBSERVED: None, TRIED: [], TAKEN: [], SCORECARD: [], CAUTIOUS: False, COULD: [], COULD_COUNT: 0, STOPPED_COUNT: 0, REASON_COUNT: 0, SHAPE_COUNT: 0, IS_CLOSED: False, ENDED_BY: "", PRINTED: [], LAST_ANSWER: "", SHOWN_PENDING: []}
+class SessionLost(Exception):
+    """그 질문의 상태 파일이 없어졌거나 비었거나 읽히지 않는다. 새 질문으로 보지 않는다."""
+
+
+def new_session(question=""):
+    return {QUESTION: question, OBSERVED: None, TRIED: [], TAKEN: [], SCORECARD: [], CAUTIOUS: False, COULD: [], COULD_COUNT: 0, STOPPED_COUNT: 0, REASON_COUNT: 0, SHAPE_COUNT: 0, IS_CLOSED: False, ENDED_BY: "", PRINTED: [], LAST_ANSWER: "", SHOWN_PENDING: []}
+
+
+def start_session(path, question=""):
+    """질문 하나의 상태 파일을 만든다. 묻는 명령이 총괄을 부르기 전에 한 번 부른다."""
+    _write_session(new_session(question), path)
 
 
 def read_session(path):
-    path = Path(path)
-    if not path.exists() or not path.read_text(encoding="utf-8").strip():
-        return new_session()
-    return json.loads(path.read_text(encoding="utf-8"))
+    """상태 파일을 읽는다. 없거나 비었거나 모양이 다르면 SessionLost. 새 질문으로 보면 잠금과 횟수가 풀린다 (사용자가 정함, 2026-12-15)."""
+    try:
+        session = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        session = None
+    if not isinstance(session, dict) or set(session) != set(new_session()):
+        raise SessionLost("이 질문의 상태 파일이 없어졌거나 읽히지 않는다.")
+    return session
 
 
 def _write_session(session, path):
     if path is not None:
-        Path(path).write_text(json.dumps(session, ensure_ascii=False, indent=1), encoding="utf-8")
+        safe_write.replace_text(path, json.dumps(session, ensure_ascii=False, indent=1))
 
 
 def _parse(text):
@@ -149,6 +166,10 @@ def _parse(text):
         asked = json.loads(text) if isinstance(text, str) else text
     except ValueError:
         raise NotRead("JSON 하나로 읽히지 않는다")
+    try:
+        json.dumps(asked, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:  # 짝 없는 대리 글자. 어느 칸인지도, 그 글도 되풀이하지 않는다
+        raise NotRead("UTF-8로 적을 수 없는 글자가 있다")
     if not isinstance(asked, dict) or set(asked) != {OBSERVED, CHOSEN, WHY}:
         raise NotRead(f'넘기는 것은 "{OBSERVED}", "{CHOSEN}", "{WHY}" 세 칸으로 된 JSON 하나여야 한다. 관찰만 넘기면 받지 않는다')
     action, why = asked[CHOSEN], asked[WHY]
@@ -277,7 +298,7 @@ def _show_answer(lines, answer, pending):
 def submit(text, session_file=None, rules_file=None, home_rules_file=None, pending_file=None, private_file=None, today=None, keep=False):
     """총괄이 넘긴 것 하나를 받는다. 돌려주는 것: {"결과", "막은 것", "화면": 총괄에게 보일 글, "답": 답에 옮길 글, "주간 보고서": 대기 항목}.
 
-    session_file 은 그 질문의 상태 파일이다. 없으면 이번 한 번만의 상태로 본다 (손으로 돌려 볼 때).
+    session_file 은 그 질문의 상태 파일이다 (start_session 으로 먼저 만든다). 주지 않으면 이번 한 번만의 상태로 본다 (손으로 돌려 볼 때).
     keep 이 참일 때만 대기 항목을 파일에 쌓는다.
     """
     session = read_session(session_file) if session_file is not None else new_session()

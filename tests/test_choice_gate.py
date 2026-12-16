@@ -74,10 +74,12 @@ class GateCase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.session = self.folder / "session.json"
+        gate.start_session(self.session)  # 묻는 명령이 하는 것처럼 상태 파일을 먼저 만든다. 질문 글은 적지 않는다
         self.pending, self.private = self.folder / "pending.json", self.folder / "private" / "pending.json"
 
     def new_question(self):
         self.session = self.folder / f"session-{len(list(self.folder.iterdir()))}.json"
+        gate.start_session(self.session)
 
     def choose(self, seen, action, why=WHY, **options):
         asked = {gate.OBSERVED: seen, gate.CHOSEN: action, gate.WHY: why}
@@ -563,6 +565,7 @@ class WhatTheScriptIsSaidToDoTest(unittest.TestCase):
         """글이 사실인지 본다: 채점표를 적을 때 decide 가 돌고, 그 글(금액)은 넘기는 답과 화면에 없다."""
         with tempfile.TemporaryDirectory() as folder:
             calls, real = [], o.decide
+            gate.start_session(Path(folder) / "s.json")
             o.decide = lambda *a, **k: calls.append(1) or real(*a, **k)
             try:
                 result = gate.submit(json.dumps({gate.OBSERVED: stock(), gate.CHOSEN: stub.HAND_OFF, gate.WHY: "조심스럽게 넘긴다."}, ensure_ascii=False), Path(folder) / "s.json", keep=False)

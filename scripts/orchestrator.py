@@ -44,6 +44,7 @@ import sys
 from contextlib import redirect_stdout
 from copy import deepcopy
 from datetime import date
+from unicodedata import category
 
 import home_acquisition_tax as home
 import orchestrator_stub as stub
@@ -171,7 +172,18 @@ OTHER_TAX_NOTES = {
 
 
 DAY_SHAPE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-HAS_DIGIT = re.compile(r"\d")
+
+
+def has_number(text):
+    """유니코드가 수로 분류하는 글자가 있는가: 동그라미 숫자, 전각 숫자, 로마 숫자, 분수, 한자 숫자까지 (사용자가 정함, 2026-12-15)."""
+    return any(one.isnumeric() or category(one).startswith("N") for one in text)
+
+
+def has_control(text):
+    """줄바꿈, 제어 글자, 보이지 않는 서식 글자, 줄과 문단을 가르는 글자가 있는가."""
+    return any(category(one) in ("Cc", "Cf", "Cs", "Zl", "Zp") for one in text)
+
+
 # 넘기는 까닭으로 스크립트가 아는 낱말. 넘기는 까닭과 대기 항목에는 이 낱말만 싣는다 (사용자가 정함, 2026-12-14).
 KNOWN_REASONS = [*HAND_OFF_NOTES, *HOME_HAND_OFF_NOTES]
 
@@ -224,8 +236,10 @@ def check_observations(seen):
     for field in (JUDGMENT, PERSON, CASE, HOME_CASE):
         texts = seen.get(field)
         texts = texts if isinstance(texts, list) else [texts]
-        if any(isinstance(one, str) and HAS_DIGIT.search(one) for one in texts):
+        if any(isinstance(one, str) and has_number(one) for one in texts):
             problems.append(f"'{field}' 칸에는 숫자를 적지 않는다")
+        if any(isinstance(one, str) and has_control(one) for one in texts):
+            problems.append(f"'{field}' 칸에는 줄바꿈이나 제어 글자를 적지 않는다")
     if problems:
         raise ValueError("; ".join(problems))
 
@@ -579,7 +593,11 @@ def main(arguments, pending_file=None, private_file=None, today=None, environ=No
         import choice_gate
 
         keep = bool(options) or environ.get(KEEP_ENV) == "1"
-        print(choice_gate.submit(text, environ.get(SESSION_ENV) or None, pending_file=pending_file, private_file=private_file, today=today, keep=keep)[choice_gate.SCREEN])
+        try:
+            made = choice_gate.submit(text, environ.get(SESSION_ENV) or None, pending_file=pending_file, private_file=private_file, today=today, keep=keep)
+        except choice_gate.SessionLost as problem:
+            sys.exit(f"{problem} 답을 만들지 않았다. 이 질문은 여기서 끝낸다.")
+        print(made[choice_gate.SCREEN])
         return
     try:
         seen = json.loads(text)

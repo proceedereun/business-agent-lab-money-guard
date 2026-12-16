@@ -22,6 +22,7 @@ API 키를 쓰지 않는다. 키가 환경에 있어도 Claude Code에 넘기지
 - 총괄의 마지막 글에 든 금액(…원)과 쉼표가 든 수가 모두 그 실행에서 스크립트가 낸 글에 있었는지는 기록에 남긴다.
   없던 것이 있으면 대기 항목에도 올린다. 답은 스크립트의 글이 나가므로 그 때문에 답을 내보내지 않는 일은 없다.
   이 검사가 알아보지 못하는 것: 한글로 풀어 쓴 금액, 쉼표도 "원"도 없는 수(₩500000 같은 것), 퍼센트, 스크립트가 낸 수를 다른 뜻으로 쓴 것.
+- 상태 파일이 실행 도중에 없어지거나 비거나 읽히지 않으면 새 질문으로 보지 않고 답 없이 끝낸다 (사용자가 정함, 2026-12-15).
 - 총괄을 부르지 못했으면 끝난 값과 까닭만 말한다. 총괄이 쓴 글은 내보내지 않는다.
 
 쓰는 법: scripts/ask.sh "김하늘의 2026년 해외주식 양도소득세는 얼마야?"
@@ -41,13 +42,14 @@ import choice_gate as gate
 import orchestrator
 import orchestrator_stub as stub
 import pending_items
+import safe_write
 import utf8
 
 ROOT = Path(__file__).resolve().parent.parent
 AGENT = "orchestrator"
 GUARD = ROOT / "scripts" / "ask_guard.py"
 ASK_LOG = ROOT / "private" / "ask-log.jsonl"  # 커밋되지 않는다 (.gitignore 의 private/)
-ANSWERED, NO_ANSWER = "나왔다", "답 없음"
+ANSWERED, NO_ANSWER, LOST = "나왔다", "답 없음", "답 없음 (상태 파일을 잃음)"
 KIND_HELD = "금액 검사에 걸림"  # 대기 항목의 갈래
 # 총괄이 행동을 고르지 않고 쓴 답은 내보내지 않는다 (사용자가 정함, 2026-12-14). 판단 스크립트를 한 번도 부르지 않았거나,
 # 부르기는 했지만 받아들여진 행동이 없고 끝에도 닿지 않은 채로 답을 쓴 경우다.
@@ -197,17 +199,21 @@ def keep_log(question, session, answer_state, today=None, caught=(), copied=None
         "잠긴 관찰": session[gate.OBSERVED],  # 처음 읽힌 관찰이다. 앞줄에 싣지 않은 것도 여기에는 남는다
         "총괄이 지시처럼 보이는 글을 봤다고 적었는가": saw_orders,
     }
-    ASK_LOG.parent.mkdir(parents=True, exist_ok=True)
-    with open(ASK_LOG, "a", encoding="utf-8") as kept:
-        kept.write(json.dumps(one, ensure_ascii=False) + "\n")
+    safe_write.add_line(ASK_LOG, json.dumps(one, ensure_ascii=False))
 
 
 def ask(question, runner=subprocess.run, environ=None, today=None):
     """질문 하나를 총괄에게 넘기고, 판단 스크립트가 상태 파일에 적어 둔 답의 글을 돌려준다. 안 되면 까닭을 말하고 끝난다."""
     if not question.strip():
         sys.exit(USAGE)
+    try:
+        question.encode("utf-8")
+    except UnicodeEncodeError:
+        sys.exit("질문에 UTF-8로 적을 수 없는 글자가 있다. 답을 만들지 않았다.")
     with tempfile.TemporaryDirectory() as folder:
-        session_file = Path(folder) / "session.json"  # 이 질문의 상태 파일. 판단 스크립트가 적는다. 끝나면 지운다
+        session_file = Path(folder) / "session.json"  # 이 질문의 상태 파일. 여기서 만들고 판단 스크립트가 적는다. 끝나면 지운다
+        gate.start_session(session_file, question)
+        session = gate.new_session(question)
         env = build_env(environ)
         env[orchestrator.SESSION_ENV] = str(session_file)
         state, caught, copied, saw_orders = NO_ANSWER, [], None, None
@@ -220,7 +226,11 @@ def ask(question, runner=subprocess.run, environ=None, today=None):
                 sys.exit(f"{TIMEOUT_SECONDS}초 안에 끝나지 않았다. 답을 만들지 않았다.")
             if done.returncode != 0:  # 총괄이 쓴 글은 내보내지 않는다. 끝난 값과 까닭만 말한다
                 sys.exit(f"총괄을 부르지 못했다 (끝난 값 {done.returncode}). 답을 만들지 않았다.\n{why_it_failed(done)}")
-            session = gate.read_session(session_file)
+            try:
+                session = gate.read_session(session_file)
+            except gate.SessionLost as problem:
+                state = LOST
+                sys.exit(f"{problem} 답을 만들지 않았다.")
             # 총괄의 마지막 글은 내보내지 않는다. 기록에 남길 것만 본다
             caught = numbers_not_from_the_script(done.stdout, session[gate.PRINTED])
             copied = bool(session[gate.LAST_ANSWER]) and session[gate.LAST_ANSWER] in done.stdout
@@ -233,7 +243,12 @@ def ask(question, runner=subprocess.run, environ=None, today=None):
             state = ANSWERED
             return what_goes_out(session)
         finally:
-            keep_log(question, gate.read_session(session_file), state, today, caught, copied, saw_orders)
+            if state != LOST:
+                try:
+                    session = gate.read_session(session_file)
+                except gate.SessionLost:
+                    pass  # 남길 것이 질문뿐이다
+            keep_log(question, session, state, today, caught, copied, saw_orders)
 
 
 if __name__ == "__main__":
