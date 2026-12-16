@@ -14,6 +14,7 @@
 - 국세(양도소득세)만 낸다. 지방소득세는 내지 않는다.
 
 검산용 값은 읽지 않는다. 대조는 테스트가 한다. 금액은 모두 Decimal 이다.
+일부만 팔린 매수분의 몫은 원화로 바꿔 버릴 때까지 분수로 둔다.
 
 쓰는 법: python3 scripts/overseas_stock_tax.py [A F …]   (사례를 적지 않으면 모두)
 """
@@ -22,6 +23,8 @@ import re
 from collections import defaultdict
 from datetime import date
 from decimal import ROUND_FLOOR, Decimal
+from fractions import Fraction
+from math import floor
 from pathlib import Path
 
 import sample_person
@@ -189,8 +192,11 @@ def answer_cases(trades=None, rates=None, rules_file=None):
 
 
 def to_won(dollars, rate):
-    """달러 금액 하나를 원화로 바꾸고 원 미만을 버린다 (방식 1)."""
-    return (dollars * rate).to_integral_value(rounding=ROUND_FLOOR)
+    """달러 금액 하나를 원화로 바꾸고 원 미만을 버린다 (방식 1).
+
+    분수로 정확히 곱한 뒤에 한 번만 버린다. 달러 금액은 Decimal 이나 분수(주식 수로 나눈 몫)다.
+    """
+    return Decimal(floor(Fraction(dollars) * Fraction(rate)))
 
 
 def total_gain(trades, rates):
@@ -198,6 +204,7 @@ def total_gain(trades, rates):
 
     같은 계좌의 같은 종목 안에서는 먼저 산 것을 먼저 판 것으로 본다 (방식 3).
     일부만 팔린 매수분은 대금과 수수료를 주식 수 비율로 달러에서 먼저 나눈다 (방식 2).
+    나눈 몫은 분수로 둔다. 소수로 적으면 나누어떨어지지 않는 자리에서 잘려 원화가 1원 모자랄 수 있다.
     """
     groups = defaultdict(list)
     for trade in trades:
@@ -226,8 +233,8 @@ def total_gain(trades, rates):
                 if used == bought["shares"]:
                     amount, fee = bought["amount"], bought["fee"]
                 else:
-                    amount = bought["amount"] * used / bought["shares"]
-                    fee = bought["fee"] * used / bought["shares"]
+                    part = Fraction(used) / Fraction(bought["shares"])
+                    amount, fee = Fraction(bought["amount"]) * part, Fraction(bought["fee"]) * part
                 gain -= to_won(amount, buy_rate) + to_won(fee, buy_rate)
                 to_sell -= used
                 if used == left:

@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 from decimal import Decimal as D
+from fractions import Fraction
+from math import floor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -119,6 +121,63 @@ class GainTest(unittest.TestCase):
         trades = [trade("매수", "d1", 1, "100"), trade("매도", "없는 날", 1, "400")]
         with self.assertRaises(KeyError):
             tax.total_gain(trades, RATES)
+
+
+def gain_by_fractions(buys, sells, rates):
+    """한 계좌 한 종목의 양도차익을 분수로 따로 계산한다. 저장소의 계산 함수를 쓰지 않는다 (2026-12-16).
+
+    buys, sells 는 (날짜, 주식 수, 대금, 수수료) 의 목록이고 이미 날짜 순서다. 금액 하나하나를 원화로 바꿔 원 미만을 버린다.
+    """
+    won = lambda dollars, day: floor(dollars * Fraction(str(rates[day])))  # noqa: E731
+    total, left = 0, [[Fraction(n), day, Fraction(n), Fraction(amount), Fraction(fee)] for day, n, amount, fee in buys]
+    for day, n, amount, fee in sells:
+        total += won(Fraction(amount), day) - won(Fraction(fee), day)
+        need = Fraction(n)
+        while need:
+            lot = left[0]
+            used = min(need, lot[0])
+            total -= won(lot[3] * used / lot[2], lot[1]) + won(lot[4] * used / lot[2], lot[1])
+            need, lot[0] = need - used, lot[0] - used
+            if not lot[0]:
+                left.pop(0)
+    return total
+
+
+class ExactSplitTest(unittest.TestCase):
+    """일부만 팔린 매수분의 몫을 끝수 없이 계산한다 (사용자가 정함, 2026-12-15).
+
+    소수로 먼저 나누면 5 × 10 ÷ 11 이 조금 작게 잘려, 환율을 곱한 값이 딱 떨어질 때 1원이 모자란다.
+    """
+
+    GIVEN = {"2026-09-15": D("1345.30"), "2026-11-10": D("1355.70")}  # 사례에 주어진 환율
+
+    def run_script(self, buys, sells, rates):
+        rows = [trade("매수", day, n, amount, fee) for day, n, amount, fee in buys]
+        return tax.total_gain(rows + [trade("매도", day, n, amount, fee) for day, n, amount, fee in sells], rates)
+
+    def test_the_fee_of_ten_out_of_eleven_shares(self):
+        buys, sells = [("2026-09-15", 11, "1100", "5")], [("2026-11-10", 10, "3020", "0")]
+        self.assertEqual(floor(Fraction(5) * 10 / 11 * Fraction("1345.30")), 6115)
+        wanted = gain_by_fractions(buys, sells, self.GIVEN)
+        got = self.run_script(buys, sells, self.GIVEN)
+        self.assertEqual(got, wanted)
+        # 공제 250만원을 뺀 값의 20%에서 10원 미만을 버린다. 여기서도 분수로 따로 계산한다
+        payable = floor(Fraction(wanted - 2500000) / 5 / 10) * 10
+        self.assertEqual(tax.tax_from_gain(got)["납부할 세액 (원)"], payable)
+
+    def test_many_partial_sales_match_the_fractions(self):
+        rates = dict(RATES, **self.GIVEN)
+        for day in self.GIVEN:
+            for bought in range(2, 40):
+                for sold in range(1, bought):
+                    buys, sells = [(day, bought, "1234.56", "5")], [("2026-11-10", sold, "3020.10", "1.23")]
+                    with self.subTest(day=day, bought=bought, sold=sold):
+                        self.assertEqual(self.run_script(buys, sells, rates), gain_by_fractions(buys, sells, rates))
+
+    def test_several_lots_and_several_sales_match_the_fractions(self):
+        buys = [("2026-09-15", 11, "1100", "5"), ("2026-09-15", 7, "900.07", "3.33"), ("2026-11-10", 13, "1300", "6.5")]
+        sells = [("2026-11-10", 10, "3020", "1"), ("2026-11-10", 5, "1500.55", "2"), ("2026-11-10", 9, "2700", "3")]
+        self.assertEqual(self.run_script(buys, sells, self.GIVEN), gain_by_fractions(buys, sells, self.GIVEN))
 
 
 class TaxFromGainTest(unittest.TestCase):
