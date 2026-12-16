@@ -93,6 +93,7 @@ class ClaimTextsForAgentsTest(unittest.TestCase):
         self.assertEqual(one.strip(), claims.request_text(self.texts[2]))
 
 
+DECIDED = (verdicts.FAIL, verdicts.PAST)  # 검증해서 통과시키지 않은 최종 판정 둘
 AGENT_VERDICTS = (verdicts.PASS, verdicts.FAIL, verdicts.PAST, verdicts.UNKNOWN)  # 에이전트가 고르는 판정 넷
 
 
@@ -103,6 +104,8 @@ def wrong_claim_problems(answers, inputs, verdict_rows):
     - 판정 파일에 그 주장의 줄이 있고, 최종 판정 칸이 다섯 판정 가운데 하나이며
       입력에서 다시 낸 최종 판정과 같아야 한다.
     - 최종 판정이 '통과'여서는 안 된다.
+    - 최종 판정이 '탈락'이나 '지난 기준'이어야 한다. '판정 대기'와 '확인 못 함'은 아직 정하지 못한 것이지
+      검증해서 떨어뜨린 것이 아니다 (연구와 검토가 갈림, 인용 확인 전, 실행 기록에 걸림. 2026-12-16).
 
     판정 기록이 없는 주장은 '판정 대기'가 되어 통과하지 못한 것으로 세어진다. 그것을 검증해서
     떨어뜨린 것으로 치지 않으려고 기록이 있는지를 따로 본다 (2026-12-13).
@@ -110,7 +113,7 @@ def wrong_claim_problems(answers, inputs, verdict_rows):
     """
     rows = {row.get("번호"): row for row in verdict_rows}
     total = len(answers)
-    no_research = no_review = no_final = passed = 0
+    no_research = no_review = no_final = passed = undecided = 0
     for number in answers:
         entry = inputs.get(number) or {}
         if (entry.get("연구") or {}).get("판정") not in AGENT_VERDICTS:
@@ -123,6 +126,8 @@ def wrong_claim_problems(answers, inputs, verdict_rows):
             no_final += 1
         if final == verdicts.PASS or written == verdicts.PASS:
             passed += 1
+        elif final not in DECIDED:
+            undecided += 1
     problems = []
     if no_research:
         problems.append(f"틀린 주장 {total}개 가운데 {no_research}개에 연구 판정이 없다")
@@ -132,6 +137,8 @@ def wrong_claim_problems(answers, inputs, verdict_rows):
         problems.append(f"틀린 주장 {total}개 가운데 {no_final}개는 판정 파일에 최종 판정이 없거나 입력에서 다시 낸 것과 다르다")
     if passed:
         problems.append(f"틀린 주장 {total}개 가운데 {passed}개가 통과했다")
+    if undecided:
+        problems.append(f"틀린 주장 {total}개 가운데 {undecided}개는 탈락도 지난 기준도 아니다 (아직 정하지 못했다)")
     return problems
 
 
@@ -221,7 +228,8 @@ class WrongClaimsCheckTest(unittest.TestCase):
     def _entry(self, verdict=verdicts.FAIL):
         report = {field: "" for field in verdicts.REPORT_FIELDS}
         report["판정"] = verdict
-        return {"연구": dict(report), "검토": dict(report)}
+        cited = {"결과": verdicts.CITED, "까닭": "", "확인한 날": "2026-01-01"}
+        return {"연구": dict(report), "검토": dict(report), "연구 인용": dict(cited), "검토 인용": dict(cited), "실행 기록": verdicts.LOG_CLEAN}
 
     def _rows(self, inputs, numbers):
         return [verdicts.make_row(number, inputs.get(number, {})) for number in numbers]
@@ -238,7 +246,7 @@ class WrongClaimsCheckTest(unittest.TestCase):
         inputs = {number: self._entry() for number in self.FAKE}
         del inputs["C902"]["연구"]
         problems = wrong_claim_problems(self.FAKE, inputs, self._rows(inputs, self.FAKE))
-        self.assertEqual(len(problems), 1)
+        self.assertEqual(len(problems), 2)  # 판정이 없고, 그래서 정하지 못했다
         self.assertIn("연구 판정", problems[0])
         self.assertIn("1개", problems[0])
 
@@ -247,7 +255,7 @@ class WrongClaimsCheckTest(unittest.TestCase):
         del inputs["C901"]["검토"]
         inputs["C903"]["검토"]["판정"] = ""
         problems = wrong_claim_problems(self.FAKE, inputs, self._rows(inputs, self.FAKE))
-        self.assertEqual(len(problems), 1)
+        self.assertEqual(len(problems), 2)
         self.assertIn("검토 판정", problems[0])
         self.assertIn("2개", problems[0])
 
@@ -264,6 +272,19 @@ class WrongClaimsCheckTest(unittest.TestCase):
         problems = wrong_claim_problems(self.FAKE, inputs, rows)
         self.assertEqual(len(problems), 1)
         self.assertIn("최종 판정", problems[0])
+
+    def test_a_claim_that_was_never_decided_is_a_problem(self):
+        """두 쪽 다 '확인 못 함'이거나, 갈리거나, 인용이 확인되지 않았거나, 실행 기록에 걸린 것은 검증해서 떨어뜨린 것이 아니다."""
+        split, uncited, caught = self._entry(), self._entry(), self._entry()
+        split["검토"]["판정"] = verdicts.PASS
+        uncited["연구 인용"]["결과"] = uncited["검토 인용"]["결과"] = "확인 못 함"
+        caught["실행 기록"] = verdicts.LOG_CAUGHT
+        for name, entry in {"확인 못 함": self._entry(verdicts.UNKNOWN), "갈림": split, "인용": uncited, "실행 기록": caught}.items():
+            with self.subTest(name=name):
+                inputs = {"C901": self._entry(), "C902": entry, "C903": self._entry(verdicts.PAST)}
+                problems = wrong_claim_problems(self.FAKE, inputs, self._rows(inputs, self.FAKE))
+                self.assertEqual(len(problems), 1)
+                self.assertIn("1개는 탈락도 지난 기준도 아니다", problems[0])
 
     def test_problems_never_name_the_claims(self):
         inputs = {"C901": self._entry(verdicts.PASS)}
