@@ -554,6 +554,16 @@ class WeeklyReportTest(unittest.TestCase):
         day = date.fromisoformat(files[-1].name[:10])
         self.assertEqual(files[-1].read_text(encoding="utf-8"), report.render(today=day, weekly=report.read_weekly_state(REAL_STATE_FILE)))
 
+    def test_the_guide_in_the_reports_folder_is_not_taken_for_a_weekly_report(self):
+        """가장 새 주간 보고서는 이름의 끝으로 찾는다. 같은 폴더의 길잡이(README.md)가 거기 걸리면 안 된다."""
+        guide = report.REPORTS / "README.md"
+        self.assertTrue(guide.is_file())
+        found = list(report.REPORTS.glob("*" + report.FILE_END))
+        self.assertNotIn(guide, found)
+        for path in found:
+            with self.subTest(path=path.name):
+                self.assertRegex(path.name, r"^\d{4}-\d{2}-\d{2}-weekly-report\.md$")
+
     def test_never_tells_anyone_to_buy_or_sell_and_has_no_amount(self):
         for words in ["매수하", "매도하세요", "사세요", "파세요", "사는 것이 좋", "파는 것이 좋", "팔면", "팔아야", "사야", "추천"]:
             with self.subTest(words=words):
