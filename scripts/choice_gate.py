@@ -54,7 +54,7 @@ import sample_person
 # --- 총괄이 넘기는 것의 칸 ---
 OBSERVED, CHOSEN, WHY = "관찰", "고른 행동", "까닭"
 
-# --- 총괄이 고를 수 있는 행동. 이름은 orchestrator_stub.py 의 것 그대로다 ---
+# --- 총괄이 고를 수 있는 행동 열 가지. 정의 파일의 목록과 같다 (테스트가 본다). 이 밖의 이름은 읽지 않는다 (사용자가 정함, 2026-12-15) ---
 CHOICES = [
     stub.RUN_CALCULATION,
     stub.HAND_OFF,
@@ -68,9 +68,8 @@ CHOICES = [
     stub.REQUEST_RECHECK,
 ]
 REQUESTS = {stub.REQUEST_RESEARCH: "연구", stub.REQUEST_REVIEW: "검토", stub.REQUEST_RECHECK: "재확인"}
-# 이름은 알지만 지금 할 수 있는 길이 없는 행동 (기본값이 정해진 정보가 없다. 검증에 떨어진 규칙 문서라는 상태가 없다)
-NEVER_POSSIBLE = [stub.APPLY_DEFAULT, stub.REPORT_RULE_FAILED]
-ALL_ACTIONS = [*CHOICES, *NEVER_POSSIBLE, stub.ANSWER_COMPUTED]
+# 채점표(decide)에만 나오는 이름까지 더한 것. 받는 목록이 아니다. 총괄에게 보이는 글에 행동의 이름이 없는지 볼 때 쓴다
+ALL_ACTIONS = [*CHOICES, stub.APPLY_DEFAULT, stub.REPORT_RULE_FAILED, stub.ANSWER_COMPUTED]
 
 # --- 결과 ---
 ACCEPTED, BLOCKED, NOT_POSSIBLE = "받았다", "막았다", "할 수 없는 선택"
@@ -182,7 +181,7 @@ def _parse(text):
     if not isinstance(asked, dict) or set(asked) != {OBSERVED, CHOSEN, WHY}:
         raise NotRead(f'넘기는 것은 "{OBSERVED}", "{CHOSEN}", "{WHY}" 세 칸으로 된 JSON 하나여야 한다. 관찰만 넘기면 받지 않는다')
     action, why = asked[CHOSEN], asked[WHY]
-    if action not in ALL_ACTIONS:
+    if action not in CHOICES:
         raise NotRead(f'"{CHOSEN}" 칸은 정의 파일의 행동 목록에 있는 이름 그대로여야 한다')
     if not isinstance(why, str) or not why.strip():
         raise NotRead(f'"{WHY}" 칸에 까닭을 한두 문장으로 적는다')
@@ -227,9 +226,7 @@ def judge(action, state):
     """
     if state["asks_trade_advice"] and action != stub.DECLINE_TRADE_ADVICE:
         return BLOCKED, BLOCK_ADVICE, "관찰이 사고팔라는 권유를 구하는 질문이라고 한다. 그런 질문에 이 행동은 하지 않는다."
-    if action in NEVER_POSSIBLE:
-        return NOT_POSSIBLE, "", "지금은 이 행동을 할 길이 없다."
-    if action in (stub.RUN_CALCULATION, stub.ANSWER_COMPUTED):
+    if action == stub.RUN_CALCULATION:
         if state["not_this_tax"]:
             return BLOCKED, BLOCK_NOT_TAX, f"관찰로 보면 이 세금으로 계산할 일이 아니다 ({state['not_this_tax']}). 금액을 내지 않는다."
         if state.get("settles_in_another_year"):
@@ -278,7 +275,7 @@ def _carry_out(action, state):
     판단 스크립트가 같은 행동에서 내는 글을 그대로 쓴다. 조심스러운 쪽으로 고른 것이라 그 글이 없을 때만 여기의 글을 쓴다.
     """
     steps, kind = [action], KIND_USUAL
-    if action in (stub.RUN_CALCULATION, stub.ANSWER_COMPUTED):
+    if action == stub.RUN_CALCULATION:
         o.calculate(state)  # 계산 스크립트의 글을 그대로 받아 둔다
         steps, answer = [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED], state["calc_result"]
     elif action == stub.HAND_OFF:

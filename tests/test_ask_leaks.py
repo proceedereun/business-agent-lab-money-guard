@@ -346,6 +346,17 @@ class MaTextInTheCaseFieldTest(LeakCase):
                 self.assertEqual("주간 보고서에는 실리지 않는다" in line, not in_repository)
 
 
+class BaNamesOfActionsTest(LeakCase):
+    """바. 정의 파일의 열 가지에 없는 이름은 받지 않는다."""
+
+    def test_a_name_that_is_not_one_of_the_ten_is_not_taken(self):
+        for name in (stub.ANSWER_COMPUTED, stub.APPLY_DEFAULT, stub.REPORT_RULE_FAILED):
+            with self.subTest(name=name):
+                said = self.ask(ASK_HANEUL, (stock(), name, "거래가 다 있다."))
+                self.assertNotRegex(said, AMOUNT)
+                self.assertEqual([one["결과"] for one in self.lines()[-1]["시도"]], [gate.NOT_READ])
+
+
 class TheBodyOfTheEighteenQuestionsTest(LeakCase):
     """일곱 번째 실행의 열여덟 관찰과 행동을 그대로 넣으면 본문(답의 글과 대기 항목의 줄)이 채점표의 길이 내는 글과 같다. 달라지는 것은 앞줄뿐이다.
 

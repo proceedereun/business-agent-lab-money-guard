@@ -361,7 +361,7 @@ class NotPossibleTest(GateCase):
     """사용자가 정함 (2026-12-14): 막는 넷에는 없지만 사실과 다른 말이 나가는 선택은 돌려보내고 횟수에 센다."""
 
     def test_saying_what_the_observation_does_not_show_is_sent_back(self):
-        for action in (stub.NOT_THIS_TAX, stub.DETERMINE_TAX_YEAR, stub.ANSWER_MARKED, stub.APPLY_DEFAULT, stub.REPORT_RULE_FAILED):
+        for action in (stub.NOT_THIS_TAX, stub.DETERMINE_TAX_YEAR, stub.ANSWER_MARKED):
             with self.subTest(action=action):
                 self.new_question()
                 result = self.choose(stock(), action)
@@ -542,7 +542,7 @@ class WhatIsSentBackDoesNotPointTest(GateCase):
         found = []
         people = (stock(), house(), GIFT, DIVIDEND, ETF, NEXT_YEAR, FIRST_HOME, SOLD_HOME, ADVICE, stock(**{"인물": "홍길동", "거래 파일의 사례": "", "세금의 종류": "모름"}))
         for seen in people:
-            for action in gate.ALL_ACTIONS:
+            for action in gate.CHOICES:
                 self.new_question()
                 result = self.choose(seen, action)
                 if result[gate.RESULT] != gate.ACCEPTED:
