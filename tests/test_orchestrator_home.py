@@ -304,6 +304,10 @@ class ObservationsOfDecember10Test(unittest.TestCase):
     def setUp(self):
         self.seen = json.loads(OBSERVATIONS_OF_DECEMBER_10.read_text(encoding="utf-8"))["관찰"]
 
+    def test_the_file_has_the_five_cases_and_nothing_is_skipped(self):
+        """관찰이 비어 있으면 아래 테스트들이 아무것도 보지 않고 지나간다. 다섯 사례가 다 있는지 먼저 본다."""
+        self.assertEqual(sorted(self.seen), sorted(self.WANTED))
+
     def test_the_file_still_has_seven_fields(self):
         for case, one in self.seen.items():
             self.assertEqual(list(one), OLD_FIELDS, case)
@@ -314,8 +318,14 @@ class ObservationsOfDecember10Test(unittest.TestCase):
                 out = io.StringIO()
                 with redirect_stdout(out), tempfile.TemporaryDirectory() as folder:
                     o.main([json.dumps(one, ensure_ascii=False)], pending_file=Path(folder) / "p.json", private_file=Path(folder) / "q.json", environ={})
-                self.assertIn(self.WANTED[case], out.getvalue())
-                self.assertIn(o.ANSWER_START, out.getvalue())
+                result, screen = o.decide(one), out.getvalue()
+                before, rest = screen.split(o.ANSWER_START + "\n")
+                answer, after = rest.split("\n" + o.ANSWER_END + "\n")
+                # 행동의 줄은 하나이고 그 행동이다. 낱말이 화면 어딘가에 있는지로 보지 않는다
+                self.assertEqual([line.split("  <- ")[0] for line in before.strip("\n").split("\n")[1:]], [f"  1. {self.WANTED[case]}"])
+                self.assertEqual(answer, result["답"])
+                self.assertTrue(answer.strip())
+                self.assertEqual(after, "주간 보고서 대기 항목: " + "; ".join(result["주간 보고서"]) + "\n" if result["주간 보고서"] else "")
 
     def test_the_actions_are_the_ones_of_december_10(self):
         for case, one in self.seen.items():
