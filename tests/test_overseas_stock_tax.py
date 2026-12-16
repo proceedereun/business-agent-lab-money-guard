@@ -54,10 +54,13 @@ class GainTest(unittest.TestCase):
         self.assertEqual(tax.total_gain(trades, RATES), D("116800"))
 
     def test_amount_and_fee_are_converted_separately(self):
-        trades = [trade("매수", "d3", 1, "0.01", "0.01"), trade("매도", "d3", 1, "0.03", "0")]
-        # 매도 36.015→36, 매수 대금 12.005→12, 매수 수수료 12.005→12. 합쳐서 바꾸면 24.01→24 로 같지만
-        # 0.02 를 한 번에 바꾸지 않고 각각 버리는지 본다: 36 - 12 - 12 = 12
-        self.assertEqual(tax.total_gain(trades, RATES), D("12"))
+        """합쳐서 바꾸면 다른 값이 나오는 수로 본다. 살 때와 팔 때를 따로 본다."""
+        bought = [trade("매수", "d3", 1, "1", "1"), trade("매도", "d3", 1, "4", "0")]
+        # 4,802 - 1,200(대금 1,200.5) - 1,200(수수료 1,200.5). 대금과 수수료를 합쳐 바꾸면 4,802 - 2,401 = 2,401
+        self.assertEqual(tax.total_gain(bought, RATES), D("2402"))
+        sold = [trade("매수", "d3", 1, "2", "0"), trade("매도", "d3", 1, "4", "1")]
+        # 4,802 - 1,200(수수료 1,200.5) - 2,401. 수수료를 뺀 3달러를 바꾸면 3,601 - 2,401 = 1,200
+        self.assertEqual(tax.total_gain(sold, RATES), D("1201"))
 
     def test_first_in_first_out_with_partly_sold_lot(self):
         trades = [
