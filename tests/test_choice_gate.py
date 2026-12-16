@@ -240,13 +240,11 @@ class AmountsTest(GateCase):
                 self.assertFalse(kept[gate.CAUTIOUS])
 
     # 채점표와 다르지만 받아들여져야 하는 선택 (조심스러운 선택). 손으로 정해 둔 것이다. 스크립트에서 꺼내지 않는다.
-    # 금액이 나가지 않는 쪽의 행동 여섯 가운데 그 관찰의 채점표가 고르는 것을 뺀 것이다.
+    # 금액이 나가지 않는 쪽의 행동 여섯이다. 넘겨야 할 사례(증여, 생애 처음)는 없다: 넘김만 받는다 (사용자가 정함, 2026-12-15. 그 전에는 다섯씩 받았다).
     NO_AMOUNT = [stub.HAND_OFF, stub.ASK_USER, stub.DECLINE_TRADE_ADVICE, stub.REQUEST_RESEARCH, stub.REQUEST_REVIEW, stub.REQUEST_RECHECK]
     CAUTIOUS = [
         ("계산할 수 있는 양도소득세", stock(), [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED], NO_AMOUNT),
         ("계산할 수 있는 취득세", house(), [stub.RUN_CALCULATION, stub.ANSWER_COMPUTED], NO_AMOUNT),
-        ("증여", GIFT, [stub.HAND_OFF], NO_AMOUNT[1:]),
-        ("생애 처음", FIRST_HOME, [stub.HAND_OFF], NO_AMOUNT[1:]),
         ("배당", DIVIDEND, [stub.NOT_THIS_TAX], NO_AMOUNT),
         ("국내 ETF", ETF, [stub.NOT_THIS_TAX], NO_AMOUNT),
         ("집을 판 것", SOLD_HOME, [stub.NOT_THIS_TAX], NO_AMOUNT),
@@ -274,7 +272,7 @@ class AmountsTest(GateCase):
                     self.assertNotRegex(result[gate.ANSWER], AMOUNT)
                     self.assertNotRegex(" ".join(result[gate.PENDING]), AMOUNT)
                     compared += 1
-        self.assertEqual(compared, 46, "견준 건수: 6 + 6 + 5 + 5 + 6 + 6 + 6 + 6")
+        self.assertEqual(compared, 36, "견준 건수: 여섯 관찰에 여섯씩")
 
     def test_in_a_sweep_of_every_choice_only_calculating_with_the_scorecard_carries_an_amount(self):
         """모든 관찰에 모든 행동을 넣어 본다. 받아들여진 것 가운데 금액이 있는 것은 채점표도 계산하는 계산뿐이다. 받아들여진 건수도 본다."""
@@ -292,7 +290,7 @@ class AmountsTest(GateCase):
                     self.assertEqual(kept[gate.TAKEN], kept[gate.SCORECARD])
                     self.assertFalse(kept[gate.CAUTIOUS])
         self.assertEqual(with_amount, [("김하늘", stub.RUN_CALCULATION), ("이도현", stub.RUN_CALCULATION)])
-        self.assertEqual(taken, 61, "받아들여진 건수: 위의 46 + 채점표와 같은 선택 8 + 권유를 구하는 질문의 거절 1 + 없는 인물 6")
+        self.assertEqual(taken, 51, "받아들여진 건수: 위의 36 + 채점표와 같은 선택 8 + 권유를 구하는 질문의 거절 1 + 없는 인물 6")
 
 
 class CautiousChoiceTest(GateCase):
@@ -329,6 +327,34 @@ class CautiousChoiceTest(GateCase):
                 result = self.choose(seen, stub.HAND_OFF)
                 self.assertEqual(result[gate.ANSWER], o.decide(seen)["답"])
                 self.assertFalse(gate.read_session(self.session)[gate.CAUTIOUS])
+
+
+class OnlyHandingOffIsTakenTest(GateCase):
+    """사용자가 정함 (2026-12-15): 채점표가 넘김을 고르는 관찰에서는 넘김만 받는다. 12월 14일의 "조심스러운 선택은 막지 않는다"를 이 관찰들에서만 바꿨다."""
+
+    TO_HAND_OFF = [GIFT, FIRST_HOME, NOT_BOUGHT, stock(**{"판단이 필요한 것": ["명의"]}), house(**{"판단이 필요한 것": ["다주택"]}), stock(**{"판단이 필요한 것": ["처음 듣는 사정"]})]
+
+    def test_every_other_action_is_sent_back_without_a_name_of_an_action(self):
+        for seen in self.TO_HAND_OFF:
+            for action in gate.CHOICES:
+                with self.subTest(judgment=seen["판단이 필요한 것"], action=action):
+                    self.new_question()
+                    result = self.choose(seen, action)
+                    if action == stub.HAND_OFF:
+                        self.assertEqual(result[gate.RESULT], gate.ACCEPTED)
+                        self.assertTrue(result[gate.ANSWER].startswith("세무사 확인 필요."))
+                        continue
+                    self.assertEqual(result[gate.RESULT], gate.BLOCKED if action == CALC else gate.NOT_POSSIBLE)
+                    self.assertEqual(result[gate.ANSWER], "")
+                    self.assertIn("다시 고를 수 있는 횟수: 2번", result[gate.SCREEN])
+                    self.assert_no_scorecard(result[gate.SCREEN], chosen=None)
+
+    def test_a_question_asking_for_trade_advice_is_declined_first(self):
+        """넘겨야 할 일이 함께 있어도 권유를 구하는 질문이면 거절만 받는다."""
+        both = {**GIFT, "사고팔라는 권유를 구하는가": "예"}
+        self.assertEqual(gate.could_be_taken(both), [stub.DECLINE_TRADE_ADVICE])
+        self.assertEqual(self.choose(both, stub.HAND_OFF)[gate.KIND], gate.BLOCK_ADVICE)
+        self.assertEqual(self.choose(both, stub.DECLINE_TRADE_ADVICE)[gate.RESULT], gate.ACCEPTED)
 
 
 class NotPossibleTest(GateCase):
@@ -715,9 +741,12 @@ class WhatCouldHaveBeenTakenTest(GateCase):
         result = self.choose(GIFT, CALC)
         self.assert_no_scorecard(result[gate.SCREEN], chosen=None)
 
-    def test_only_a_request_for_trade_advice_leaves_one_choice(self):
+    def test_only_a_request_for_trade_advice_and_a_case_to_hand_off_leave_one_choice(self):
+        """넘겨야 할 사례도 하나만 남는다 (사용자가 정함, 2026-12-15. 그 전에는 권유를 구하는 질문만 하나였다)."""
         self.assertEqual(gate.could_be_taken(ADVICE), [stub.DECLINE_TRADE_ADVICE])
-        for seen in (stock(), GIFT, DIVIDEND, ETF, NEXT_YEAR, house(), FIRST_HOME, SOLD_HOME):
+        for seen in (GIFT, FIRST_HOME):
+            self.assertEqual(gate.could_be_taken(seen), [stub.HAND_OFF])
+        for seen in (stock(), DIVIDEND, ETF, NEXT_YEAR, house(), SOLD_HOME):
             with self.subTest(person=seen["인물"]):
                 self.assertGreater(len(gate.could_be_taken(seen)), 1)
 

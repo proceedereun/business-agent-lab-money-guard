@@ -288,6 +288,22 @@ class DaOneLetterTest(LeakCase):
         self.assertEqual([one["결과"] for one in self.lines()[-1]["시도"]], [gate.ACCEPTED])
 
 
+class RaOnlyHandingOffTest(LeakCase):
+    """라. 넘겨야 할 사례에서는 넘김만 받는다. 답에 늘 '세무사 확인 필요'가 있다."""
+
+    def test_nothing_but_handing_off_is_taken(self):
+        for action in (stub.ASK_USER, stub.DECLINE_TRADE_ADVICE, stub.REQUEST_RESEARCH, stub.REQUEST_REVIEW, stub.REQUEST_RECHECK):
+            with self.subTest(action=action):
+                said = self.ask(ASK_SERIN, (SERIN, action, "조심한다."), (SERIN, HAND, "증여가 있다."))
+                self.assertIn("세무사 확인 필요. 계산하지 않는다.", said)
+                tries = self.lines()[-1]["시도"]
+                self.assertEqual([one["결과"] for one in tries], [gate.NOT_POSSIBLE, gate.ACCEPTED])
+                for name in gate.CHOICES:
+                    self.assertNotIn(name, self.printed[0])
+                said = self.ask(ASK_SERIN, *[(SERIN, action, "조심한다.")] * 3)
+                self.assertIn("세무사 확인 필요. 답을 만들지 않았다.", said)
+
+
 class TheBodyOfTheEighteenQuestionsTest(LeakCase):
     """일곱 번째 실행의 열여덟 관찰과 행동을 그대로 넣으면 본문(답의 글과 대기 항목의 줄)이 채점표의 길이 내는 글과 같다. 달라지는 것은 앞줄뿐이다.
 

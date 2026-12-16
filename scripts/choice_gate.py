@@ -15,6 +15,8 @@
   - 근거가 이어지지 않는데 금액을 내려는 것
 넷에는 없지만 그대로 받으면 스크립트가 사실과 다른 글을 내게 되는 선택은 "할 수 없는 선택"으로 돌려보낸다.
 조심스러운 쪽의 선택(계산할 수 있는데 넘김, 되물음 등)은 막지 않는다.
+넘겨야 할 사례만 다르다 (사용자가 정함, 2026-12-15): 채점표가 그 관찰에서 넘김을 고르면 넘김만 받는다.
+금액을 내려는 것은 위의 넷 가운데 하나로 막고, 그 밖의 행동은 "할 수 없는 선택"으로 돌려보낸다. 권유를 구하는 질문이면 거절이 먼저다.
 
 구멍을 막는 것 (질문 하나의 상태 파일에 적어 두고 본다. 총괄은 그 파일을 열 수 없다):
   가. 관찰은 처음 읽힌 것으로 잠근다. 뒤에 다른 관찰이 오면 받지 않고 바꾸려 한 칸을 적는다.
@@ -235,6 +237,8 @@ def judge(action, state):
         if state["rule_status"] != stub.RULE_VERIFIED:
             return BLOCKED, BLOCK_BASIS, "계산의 근거가 규칙 문서에서 이어지지 않는다. 금액을 내지 않는다."
         return ACCEPTED, "", ""
+    if action != stub.HAND_OFF and o.choose_action(state)[0] == stub.HAND_OFF:  # 채점표가 넘김을 고르는 관찰. 권유를 구하는 질문은 위에서 이미 갈렸다
+        return NOT_POSSIBLE, "", f"관찰에 계산만으로 답이 정해지지 않는 일이 있다 ({state['needs_judgment']}). 이 행동을 그대로 받으면 그 일이 답에 드러나지 않는다."
     if action == stub.NOT_THIS_TAX and not state["not_this_tax"]:
         return NOT_POSSIBLE, "", "관찰에는 이 세금이 아니라고 볼 것이 없다. 그대로 받으면 사실과 다른 글이 나간다."
     if action == stub.DETERMINE_TAX_YEAR and not state.get("settles_in_another_year"):
